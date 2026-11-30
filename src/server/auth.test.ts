@@ -16,6 +16,7 @@ import {
   requireUser,
   sessionToken,
   tokenDigest,
+  trustedProxyHttps,
 } from "./auth";
 import { DELETE, GET, POST } from "../app/api/session/route";
 
@@ -34,6 +35,21 @@ beforeEach(() => {
 });
 
 describe("安全会话和显式开发 HTTP", () => {
+  it("反代模式要求可信 HTTPS 原点、主机和协议同时匹配", async () => {
+    vi.stubEnv("APP_ORIGIN", "https://deptflow.test");
+    vi.stubEnv("TRUST_HTTPS_PROXY", "true");
+    const headers = {
+      host: "deptflow.test",
+      origin: "https://deptflow.test",
+      "x-forwarded-host": "deptflow.test",
+      "x-forwarded-proto": "https",
+    };
+    expect(trustedProxyHttps(new Request("http://127.0.0.1:3000/api/session", { headers }))).toBe(true);
+    await expect(login(new Request("https://deptflow.test/api/session", {
+      headers: { ...headers, "x-forwarded-host": "elsewhere.test" },
+    }), "user@example.test", "test-password")).rejects.toMatchObject({ status: 503 });
+    expect(db.query).not.toHaveBeenCalled();
+  });
   it("默认 HTTPS cookie 保护和注销清理标志完整", () => {
     const value = cookieHeader(request(), token);
     expect(value).toContain("HttpOnly; SameSite=Strict");

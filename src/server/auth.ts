@@ -50,6 +50,19 @@ export function insecureLoopbackAllowed(request: Request): boolean {
     return false;
   }
 }
+export function trustedProxyHttps(request: Request): boolean {
+  if (process.env.TRUST_HTTPS_PROXY !== "true" || !process.env.APP_ORIGIN) return false;
+  try {
+    const publicUrl = new URL(process.env.APP_ORIGIN);
+    return publicUrl.protocol === "https:" &&
+      request.headers.get("origin") === publicUrl.origin &&
+      request.headers.get("host") === publicUrl.host &&
+      request.headers.get("x-forwarded-proto") === "https" &&
+      request.headers.get("x-forwarded-host") === publicUrl.host;
+  } catch {
+    return false;
+  }
+}
 export function cookieHeader(
   request: Request,
   token: string,
@@ -84,10 +97,11 @@ export async function login(
   email: string,
   password: string,
 ): Promise<{ user: AuthUser; token: string }> {
-  if (
-    new URL(request.url).protocol !== "https:" &&
-    !insecureLoopbackAllowed(request)
-  )
+  const https =
+    process.env.TRUST_HTTPS_PROXY === "true"
+      ? trustedProxyHttps(request)
+      : new URL(request.url).protocol === "https:";
+  if (!https && !insecureLoopbackAllowed(request))
     throw new HttpError(
       503,
       "登录需要 HTTPS；本地开发仅可显式启用 loopback HTTP。",

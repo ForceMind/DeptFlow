@@ -1,0 +1,80 @@
+name: ${DEPLOY_PROJECT:-deptflow}
+
+x-application: &application
+  image: ${DEPLOY_IMAGE:-deptflow:local}
+  init: true
+  networks: [backend]
+  security_opt: [no-new-privileges:true]
+  cap_drop: [ALL]
+  mem_limit: 1g
+  cpus: 2.0
+
+services:
+  db:
+    image: postgres:17-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: deptflow_admin
+      POSTGRES_DB: deptflow
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run scripts/deploy.sh first}
+      DEPTFLOW_MIGRATION_PASSWORD: ${MIGRATION_PASSWORD:?Missing migration credential}
+      DEPTFLOW_APP_PASSWORD: ${APP_PASSWORD:?Missing runtime credential}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./deploy/init-db.sh:/docker-entrypoint-initdb.d/10-deptflow.sh:ro
+    networks: [backend]
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -h 127.0.0.1 -U deptflow_admin -d deptflow"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+      start_period: 10s
+    mem_limit: 1g
+    cpus: 2.0
+
+  migrate:
+    <<: *application
+    profiles: [tools]
+    environment:
+      MIGRATION_DATABASE_URL: ${MIGRATION_DATABASE_URL:?Missing migration URL}
+    depends_on:
+      db: { condition: service_healthy }
+    command: [node, scripts/deploy-migrate.mjs]
+
+  bootstrap:
+    <<: *application
+    profiles: [tools]
+    environment:
+      DATABASE_URL: ${MIGRATION_DATABASE_URL:?Missing migration URL}
+      ADMIN_EMAIL_B64: ${ADMIN_EMAIL_B64:?Missing initial administrator}
+      ADMIN_NAME_B64: ${ADMIN_NAME_B64:?Missing administrator name}
+      ORGANIZATION_NAME_B64: ${ORGANIZATION_NAME_B64:?Missing organization name}
+    depends_on:
+      db: { condition: service_healthy }
+    command: [node, scripts/deploy-bootstrap.mjs]
+
+  app:
+    <<: *application
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Missing runtime URL}
+      APP_ORIGIN: ${APP_ORIGIN:?Missing public HTTPS origin}
+      SESSION_ALLOW_INSECURE_LOOPBACK: ${SESSION_ALLOW_INSECURE_LOOPBACK:-false}
+      TRUST_HTTPS_PROXY: ${TRUST_HTTPS_PROXY:-false}
+    depends_on:
+      db: { condition: service_healthy }
+    ports:
+      - "127.0.0.1:${APP_PORT:-3000}:3000"
+    healthcheck:
+      test: [CMD, node, scripts/deploy-health.mjs]
+      interval: 10s
+      timeout: 8s
+      retries: 18
+      start_period: 20s
+
+volumes:
+  postgres_data:
+
+networks:
+  backend:
+    internal: true

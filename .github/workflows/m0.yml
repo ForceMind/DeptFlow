@@ -52,3 +52,48 @@ jobs:
           test "$(docker exec "$PG_CONTAINER" psql -XAt -U postgres -d deptflow_ci -c 'SELECT count(*) FROM work_audit')" -gt 0
           test "$(docker exec "$PG_CONTAINER" psql -XAt -U postgres -d deptflow_restored -c 'SELECT (EXISTS (SELECT 1 FROM milestones) AND EXISTS (SELECT 1 FROM weekly_plan_items) AND EXISTS (SELECT 1 FROM member_audit))')" = t
           test "$restored" = "$original"
+  server-deployment:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [loopback, https-proxy]
+    env:
+      ADMIN_EMAIL: deploy-admin@example.test
+      ADMIN_NAME: 部署验收
+      ORGANIZATION_NAME: 部署验收组织
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Generate a disposable admin password
+        run: |
+          password=$(openssl rand -hex 24)
+          printf '::add-mask::%s\n' "$password"
+          printf 'ACCOUNT_PASSWORD=%s\n' "$password" >> "$GITHUB_ENV"
+      - name: Launch the production Compose stack
+        env:
+          DEPLOYMENT_MODE: ${{ matrix.mode }}
+        run: |
+          options=()
+          if [[ "$DEPLOYMENT_MODE" == loopback ]]; then
+            export APP_ORIGIN=http://127.0.0.1:3000
+            options=(--ci-loopback)
+          else
+            export APP_ORIGIN=https://deptflow.example.test
+          fi
+          bash scripts/deploy.sh "${options[@]}"
+      - name: Verify login, runtime grants and repeat deployment
+        env:
+          DEPLOYMENT_MODE: ${{ matrix.mode }}
+        run: |
+          if [[ "$DEPLOYMENT_MODE" == loopback ]]; then
+            node scripts/deploy-smoke.mjs
+            env -u ACCOUNT_PASSWORD bash scripts/deploy.sh --ci-loopback
+            node scripts/deploy-smoke.mjs
+          else
+            node scripts/deploy-smoke.mjs --https-proxy
+          fi
+          docker compose --env-file .local/server/deploy.env exec -T app node scripts/deploy-verify.mjs
