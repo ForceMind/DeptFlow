@@ -52,6 +52,18 @@ jobs:
           test "$(docker exec "$PG_CONTAINER" psql -XAt -U postgres -d deptflow_ci -c 'SELECT count(*) FROM work_audit')" -gt 0
           test "$(docker exec "$PG_CONTAINER" psql -XAt -U postgres -d deptflow_restored -c 'SELECT (EXISTS (SELECT 1 FROM milestones) AND EXISTS (SELECT 1 FROM weekly_plan_items) AND EXISTS (SELECT 1 FROM member_audit))')" = t
           test "$restored" = "$original"
+          history="SELECT
+            (SELECT md5(string_agg(row_to_json(v)::text, ',' ORDER BY v.id)) FROM plan_versions v),
+            (SELECT md5(string_agg(row_to_json(d)::text, ',' ORDER BY d.id)) FROM task_deliveries d),
+            (SELECT md5(string_agg(row_to_json(a)::text, ',' ORDER BY a.delivery_id)) FROM delivery_reviews a),
+            (SELECT md5(string_agg(row_to_json(r)::text, ',' ORDER BY r.id)) FROM report_revisions r),
+            (SELECT md5(string_agg(row_to_json(r)::text, ',' ORDER BY r.report_id)) FROM report_reviews r),
+            (SELECT md5(string_agg(row_to_json(s)::text, ',' ORDER BY s.id)) FROM report_summaries s),
+            (SELECT md5(string_agg(row_to_json(f)::text, ',' ORDER BY f.summary_id,f.report_id)) FROM report_summary_sources f)"
+          original_history=$(docker exec "$PG_CONTAINER" psql -XAt -U postgres -d deptflow_ci -c "$history")
+          restored_history=$(docker exec "$PG_CONTAINER" psql -XAt -U postgres -d deptflow_restored -c "$history")
+          [[ "$restored_history" =~ ^[0-9a-f]{32}(\|[0-9a-f]{32}){6}$ ]]
+          test "$restored_history" = "$original_history"
   server-deployment:
     runs-on: ubuntu-latest
     timeout-minutes: 15

@@ -2,7 +2,7 @@
 
 ## 当前可执行范围
 
-M1 首页使用 Next.js 服务与 PostgreSQL 17，M0 示例位于 `/demo`。启动与账号命令见 [README](../README.md)。迁移连接须能在目标库中建表、索引及函数；账号维护 CLI 使用有权管理账号和成员关系的受控连接。Web 进程只使用运行角色。升级前备份。现有 0.2.0 库运行 `npm run db:migrate` 后，以迁移所有者在专用数据库执行 [db/runtime-grants.sql](../db/runtime-grants.sql)，为既有 `deptflow_app` 运行角色补齐授权，再启动 0.3.0。初次部署也在迁移后执行同一授权文件。
+首页使用 Next.js 服务与 PostgreSQL 17，M0 示例位于 `/demo`。启动与账号命令见 [README](../README.md)。迁移连接须能在目标库中建表、索引及函数；账号维护 CLI 使用有权管理账号和成员关系的受控连接。Web 进程只使用运行角色。升级前备份。现有数据库运行 `npm run db:migrate` 后，以迁移所有者在专用数据库执行 [db/runtime-grants.sql](../db/runtime-grants.sql)，为既有 `deptflow_app` 运行角色补齐授权，再启动 0.4.0。初次部署也在迁移后执行同一授权文件。使用 Docker Compose 时，服务器脚本自动应用这两步。参见[服务器一键部署](SERVER_DEPLOY.md)。
 
 运行角色没有建库、建表和修改密码哈希权限。身份写入使用列级授权，Web 插入组织成员时由数据库默认赋予普通成员角色。账号重置及已有全局账号加入其他组织仍由受控 CLI 处理。
 
@@ -17,9 +17,9 @@ CI 配置见 [GitHub Actions](../.github/workflows/m0.yml)。CI 仅使用一次�
 
 README 列出 Node.js 版本、锁文件安装、类型检查、测试及构建命令。GitHub Actions 使用同一锁文件。默认在 CI 执行浏览器验收。
 
-## 私有化部署目标
+## 私有化部署
 
-初期采用 Docker Compose：应用容器连接私有 PostgreSQL，HTTPS 由受控反向代理终止。数据库端口不暴露公网，数据放在持久卷，容器文件系统不作为附件或数据库的唯一存储。服务采用非 root 用户、健康检查及明确的 CPU/内存限制。
+现有 Docker Compose 通过回环地址连接已有的 HTTPS 反向代理。PostgreSQL 使用内部网络和命名卷。应用容器使用非 root 用户，并配置健康检查及 CPU、内存限制。
 
 真实附件启用后增加私有对象存储或受控持久文件存储；下载经服务端授权。可恢复后台作业按需要增加同一代码版本的 worker，使用数据库作业表，不要求 Kubernetes 或独立消息集群。数据库、附件及配置备份必须能对应同一恢复点。
 

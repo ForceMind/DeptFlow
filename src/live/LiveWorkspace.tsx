@@ -11,6 +11,7 @@ import "./live.css";
 import { Members } from "./Members";
 import { WeeklyPlan } from "./WeeklyPlan";
 import { TaskDeliveries } from "./TaskDeliveries";
+import { WeeklyReports } from "./WeeklyReports";
 import { Dashboard, type SpaceLink } from "./Dashboard";
 import { request, errorText, type Failure } from "./api";
 
@@ -49,7 +50,7 @@ export default function LiveWorkspace() {
   const [workspace, setWorkspace] = useState<SpaceLink | null>(null);
   const [project, setProject] = useState<Row | null>(null);
   const [level, setLevel] = useState<Level>("workspace");
-  const [panel, setPanel] = useState<"members" | "plan" | "dashboard" | null>(
+  const [panel, setPanel] = useState<"members" | "plan" | "reports" | "dashboard" | null>(
     null,
   );
   const [dueOn, setDueOn] = useState("");
@@ -219,14 +220,14 @@ export default function LiveWorkspace() {
     setProject(null);
     setLevel("workspace");
   }
-  function openSpace(row: SpaceLink, destination: "project" | "plan") {
+  function openSpace(row: SpaceLink, destination: "project" | "plan" | "reports") {
     invalidate();
     resetView();
     setItems([]);
     setWorkspace(row);
     setProject(null);
     setLevel("project");
-    setPanel(destination === "plan" ? "plan" : null);
+    setPanel(destination === "project" ? null : destination);
     setRefresh((value) => value + 1);
   }
   function enter(row: Row, destination: "task" | "milestone" = "task") {
@@ -464,6 +465,13 @@ export default function LiveWorkspace() {
           >
             周计划
           </button>
+          <button
+            className={panel === "reports" ? "active" : ""}
+            disabled={!workspace}
+            onClick={() => setPanel("reports")}
+          >
+            周报
+          </button>
           {session.organizations.find((org) => org.id === orgId)?.role ===
             "admin" && (
             <button
@@ -505,6 +513,8 @@ export default function LiveWorkspace() {
               workspaceUrl={workspaceUrl}
               name={workspace.name}
             />
+          ) : panel === "reports" && workspace ? (
+            <WeeklyReports key={workspaceUrl} workspaceUrl={workspaceUrl} name={workspace.name} />
           ) : (
             <>
               <div className="live-heading">
@@ -636,12 +646,14 @@ export default function LiveWorkspace() {
                                       </button>
                                     )}
                                     {level === "workspace" && (
-                                      <button
-                                        className="live-link"
-                                        onClick={() => openSpace(row, "plan")}
-                                      >
-                                        周计划
-                                      </button>
+                                      <>
+                                        <button className="live-link" onClick={() => openSpace(row, "plan")}>
+                                          周计划
+                                        </button>
+                                        <button className="live-link" onClick={() => openSpace(row, "reports")}>
+                                          周报
+                                        </button>
+                                      </>
                                     )}
                                     {canWrite && (
                                       <>

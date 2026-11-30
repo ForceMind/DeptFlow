@@ -42,7 +42,7 @@ bash scripts/deploy.sh
 
 PostgreSQL 管理角色 `deptflow_admin` 仅用于官方容器初始化和受控维护；`deptflow_migrate` 是数据库与迁移对象所有者，不是超级用户；`deptflow_app` 不拥有数据库，不能建表、改 schema 或任意修改密码哈希，具体业务列级授权由版本内 SQL 维护。
 
-数据库不映射任何宿主机端口，数据保存在 Compose 项目对应的 `postgres_data` 命名卷。后端网络为 internal，默认禁止容器主动访问外网；后续外部 AI 接入需另行明确授权及网络配置。应用以非 root 用户运行，移除 Linux capabilities，限制 CPU/内存，采用 init 进程处理信号。应用只映射 `127.0.0.1:APP_PORT`，反向代理必须在同一宿主机可访问该回环地址。
+数据库不映射任何宿主机端口，数据保存在 Compose 项目对应的 `postgres_data` 命名卷。数据库与维护容器使用隔离的内部后端网络。应用另接前端桥接网络，用于发布宿主机回环端口。应用以非 root 用户运行，移除 Linux capabilities，限制 CPU/内存，采用 init 进程处理信号。应用只映射 `127.0.0.1:APP_PORT`，反向代理必须在同一宿主机可访问该回环地址。
 
 ## HTTPS 反向代理
 
@@ -52,8 +52,8 @@ PostgreSQL 管理角色 `deptflow_admin` 仅用于官方容器初始化和受控
 location / {
     proxy_pass http://127.0.0.1:3000;
     proxy_http_version 1.1;
-    proxy_set_header Host $host;
-    proxy_set_header X-Forwarded-Host $host;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Forwarded-Host $http_host;
     proxy_set_header X-Forwarded-Proto https;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header Connection "";

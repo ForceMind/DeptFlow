@@ -55,6 +55,7 @@ services:
 
   app:
     <<: *application
+    networks: [backend, frontend]
     restart: unless-stopped
     environment:
       DATABASE_URL: ${DATABASE_URL:?Missing runtime URL}
@@ -78,3 +79,4 @@ volumes:
 networks:
   backend:
     internal: true
+  frontend:
