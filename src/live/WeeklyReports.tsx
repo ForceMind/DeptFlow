@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { addDays, mondayOf, todayInShanghai } from "../work-week";
 import { errorText, request, type Failure } from "./api";
+import { ReportImport } from "./ReportImport";
+import { ReportAnalysis } from "./ReportAnalysis";
 
 type Decision = "accepted" | "returned";
 type Report = {
@@ -15,6 +17,8 @@ type Report = {
   note: string | null;
   createdAt: string;
   reviewedAt: string | null;
+  importBatchId: string | null;
+  importRow: number | null;
 };
 type Reports = {
   items: Report[];
@@ -53,6 +57,7 @@ export function WeeklyReports({
   const [summaryBusy, setSummaryBusy] = useState(false);
   const [body, setBody] = useState("");
   const [reviewing, setReviewing] = useState("");
+  const [analysisId, setAnalysisId] = useState("");
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -108,6 +113,7 @@ export function WeeklyReports({
     setNote("");
     setError("");
     setNotice("");
+    setAnalysisId("");
     setWeek(value);
   }
 
@@ -268,6 +274,9 @@ export function WeeklyReports({
                   </span>
                 </div>
                 <p className="live-muted">提交时间 <time dateTime={item.createdAt}>{item.createdAt}</time></p>
+                <p className="live-muted">
+                  {item.importBatchId ? `CSV 导入 · 第 ${item.importRow} 条 · 批次 ${item.importBatchId}` : "来源：成员提交"}
+                </p>
                 <p style={textStyle}>{item.body}</p>
                 {item.decision !== null && (
                   <>
@@ -311,11 +320,28 @@ export function WeeklyReports({
                     </button>
                   )
                 )}
+                {data.canReview && (
+                  <>
+                    <button className="live-button" onClick={() => setAnalysisId(analysisId === item.id ? "" : item.id)}>
+                      {analysisId === item.id ? "收起 AI 分析" : "AI 提取与任务关联"}
+                    </button>
+                    {analysisId === item.id && <ReportAnalysis key={item.id} workspaceUrl={workspaceUrl} week={week} reportId={item.id} />}
+                  </>
+                )}
               </article>
             ))}
           </>
         ) : null}
       </section>
+      {data?.canReview && (
+        <ReportImport
+          key={`${workspaceUrl}:${week}:import`}
+          workspaceUrl={workspaceUrl}
+          week={week}
+          disabled={busy || loading || summaryBusy}
+          onImported={() => setRevision((value) => value + 1)}
+        />
+      )}
       {data?.canReview && (
         <ReportSummaries
           key={`${workspaceUrl}:${week}`}

@@ -32,6 +32,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: bash scripts/verify-installer.sh
       - run: npm run db:migrate
       - run: npm run typecheck
       - run: npm test
@@ -39,6 +40,8 @@ jobs:
       - run: npm run test:m1
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
+        env:
+          DEPTFLOW_ACTIONS_AI_FIXTURE: "1"
       - name: Restore the CI database into a separate PostgreSQL database
         env:
           PG_CONTAINER: ${{ job.services.postgres.id }}

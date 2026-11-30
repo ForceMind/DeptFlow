@@ -35,6 +35,7 @@ docker run --rm --user "$(id -u):$(id -g)" \
 unset POSTGRES_PASSWORD MIGRATION_PASSWORD APP_PASSWORD MIGRATION_DATABASE_URL DATABASE_URL
 unset APP_ORIGIN APP_PORT SESSION_ALLOW_INSECURE_LOOPBACK TRUST_HTTPS_PROXY DEPLOY_PROJECT DEPLOY_IMAGE
 unset ADMIN_EMAIL_B64 ADMIN_NAME_B64 ORGANIZATION_NAME_B64
+unset DEPTFLOW_OPENAI_API_KEY DEPTFLOW_OPENAI_MODEL
 compose=(docker compose --env-file "$env_file" -f compose.yaml)
 "${compose[@]}" up -d --wait --wait-timeout 180 db
 "${compose[@]}" run --rm -T migrate

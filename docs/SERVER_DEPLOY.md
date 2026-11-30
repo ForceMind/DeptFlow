@@ -1,6 +1,38 @@
 # Linux 服务器一键部署
 
-交付入口是仓库中的 `scripts/deploy.sh`。它在服务器构建当前 checkout 的生产镜像，并依次完成 PostgreSQL 初始化、版本迁移、运行角色授权、首管理员初始化和应用启动。本文及部署文件不代表已经部署到用户服务器。
+在线入口是根目录 `install-online.sh`，部署入口是 `scripts/deploy.sh`。在线安装器取得固定来源的代码、保护既有目录与本地配置，再委派部署脚本完成生产镜像构建、PostgreSQL 初始化、版本迁移、运行角色授权、首管理员初始化和应用启动。本文及部署文件不代表已经部署到用户服务器。
+
+## 在线一键安装与更新
+
+在已满足下述前置条件的 Linux 服务器执行：
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/ForceMind/DeptFlow/dev/install-online.sh)
+```
+
+脚本明确显示固定来源 `https://github.com/ForceMind/DeptFlow.git`、安装目录与目标版本。无参数时识别当前目录所属的同源仓库，否则使用 `$HOME/deptflow`。首次安装从环境读取 `APP_ORIGIN`、`ADMIN_EMAIL`、`ADMIN_NAME`、`ORGANIZATION_NAME`；缺失值在 `/dev/tty` 引导填写，管理员口令仍由部署中的受控 CLI 不回显读取。无终端时必须显式提供这四个环境变量和受控口令环境，不接受命令参数传递口令。
+
+已有同源、干净 `dev` checkout 时，重复同一命令会获取固定来源的 `dev` 并仅作快进更新，再重跑部署。`.local/server/deploy.env` 和 PostgreSQL 命名卷沿用，账号及密码保留。存在未提交/未跟踪文件、异源仓库、非 `dev` 分支、无法快进的本地提交或非仓库用户目录时停止，不自动 stash、reset、clean、删除或覆盖用户目录。安装器自身的临时目录在退出时清理；不使用 sudo、不安装依赖、不改反向代理、DNS 或其他外部服务。
+
+可指定新建安装位置（父目录须已存在），并固定到已验证提交或版本标签：
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/ForceMind/DeptFlow/dev/install-online.sh) --directory "$HOME/deptflow" --revision 完整40位提交SHA
+# 或使用确实存在、且已验证的版本标签：--revision vX.Y.Z
+```
+
+固定版本必须属于该仓库 `dev` 历史。升级入口不自动降级已有安装；目标早于本地 HEAD 时停止。默认 `dev` 会随开发更新；生产维护人应核对对应提交的 CI 结果，使用 `--revision` 固定已验证版本。`--revision` 固定应用代码，若还需固定安装器本身，应同时把下载 URL 的 `dev` 换成同一已审阅提交。
+
+需先审阅或校验安装器时，可先下载而不执行，再核对可信来源给出的 SHA256：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ForceMind/DeptFlow/dev/install-online.sh -o install-online.sh
+sha256sum install-online.sh
+# 审阅脚本并核对摘要后：
+bash install-online.sh --revision 完整40位提交SHA
+```
+
+在线安装另需 Git 和 curl；维护命令依赖 Linux 常见 coreutils。安装器检查 Docker daemon 可用性与 Compose 插件，但不替维护人安装或提升账号权限。升级前的备份与维护窗口要求仍然适用。
 
 ## 前置条件与边界
 
@@ -82,6 +114,14 @@ docker compose --env-file .local/server/deploy.env down
 忘记管理员口令时，使用已有受控 CLI 的 `reset-password`，通过交互终端或安全环境变量输入新口令；该操作撤销已有会话。正常重跑部署不会进行口令重置。
 
 ## GitHub Actions 自含冒烟入口
+
+在线安装器的独立契约检查入口：
+
+```bash
+bash scripts/verify-installer.sh
+```
+
+此脚本仅在临时目录建立本地 Git fixture，并用测试进程内的 PATH wrapper 将固定仓库 fetch 映射到 fixture、将 Docker 前置检查替换为无副作用 stub。它不访问网络、不实际部署，也不放宽生产安装器来源。覆盖 process substitution、新装固定标签、完整 SHA、同源快进更新、无参数自动识别、配置保留、脏目录/异源/非仓库/降级拒绝。生产入口没有 `--source-dir` 或隐藏 CI 来源开关；该检查不能替代以下真实 Docker 双模式部署验收。
 
 CI 使用一次性数据、独立 Compose 项目和回环端口，显式 `--ci-loopback` 才允许 HTTP。该开关同时约束 Origin 必须是回环地址并匹配端口；生产运行省略它，HTTPS 约束不能因 CI 自动放宽。CI 环境已安装 Node.js 22、Docker 和 Compose 时：
 

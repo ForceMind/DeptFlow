@@ -72,7 +72,7 @@ export async function verifyPlanAndDelivery({ request, object, account, actor, l
     { workspaceId: ws.id, role: null, previousRole: "viewer" });
   await request(viewer, "GET", firstUrl, undefined, 404);
   console.log("PASS M2 计划冻结版本、并发发布、交付退回补交和验收、重启回读与权限撤销");
-  return { base, workspace, ws, week, editor, hidden };
+  return { base, workspace, ws, week, editor, hidden, taskUrl };
 }
 
 export async function verifyReports({ request, object, account, actor, login, restart, a, b, oa }, { workspace, ws, week, editor, hidden }) {
@@ -132,7 +132,7 @@ export async function verifyReportImports({ request, object, a, b }, { workspace
   ];
   const payload = { requestId: randomUUID(), rows };
   await request(editor, "POST", imports, payload, 403);
-  await request(hidden, "POST", imports, payload, 403);
+  await request(hidden, "POST", imports, payload, 404);
   await request(b, "POST", imports, payload, 404);
   await request(a, "POST", imports, { ...payload, rows: [rows[0], { ...rows[1], email: b.email }] }, 400);
   await request(a, "POST", imports, { ...payload, rows: [rows[0], { ...rows[1], email: a.email.toUpperCase() }] }, 400);
@@ -156,4 +156,43 @@ export async function verifyReportImports({ request, object, a, b }, { workspace
   assert.equal(member[0].importBatchId, owner.importBatchId);
   assert.equal(member[0].importRow, 2);
   console.log("PASS 批量导入原文保真、同空间权限、整批回滚和并发幂等");
+  return { reportId: member[0].id, batchId: member[0].importBatchId, week: "2027-01-11" };
+}
+
+export async function verifyReportAnalysis({ request, object, a, b, restart }, { base, workspace, taskUrl, editor }, { reportId, week }) {
+  const api = workspace + "/report-analysis";
+  const query = "?week=" + week + "&reportId=" + reportId;
+  await request(editor, "GET", api + query, undefined, 403);
+  await request(b, "POST", api + query, { action: "authorize" }, 404);
+  const disabled = await object(a, "GET", api + query);
+  assert.equal(disabled.config.enabled, false);
+  await request(a, "POST", api + query, { action: "extract" }, 409);
+  await request(a, "POST", api + query, { action: "authorize" }, 200);
+  await request(a, "POST", api + query, { action: "extract" }, 200);
+  const reviewed = await object(a, "GET", api + query);
+  assert.equal(reviewed.items[0].evidence, "空间编辑成员的原文");
+  const item = reviewed.items[0];
+  const before = await object(a, "GET", taskUrl);
+  assert.equal(item.candidates[0].id, before.id);
+  const decision = api + "/" + item.id + query;
+  const wrongSpace = await object(a, "POST", base + "/workspaces", { name: "确认隔离空间" }, 201);
+  const projects = base + "/workspaces/" + wrongSpace.id + "/projects";
+  const elsewhere = await object(a, "POST", projects, { name: "空间外项目" }, 201);
+  const foreignTask = await object(a, "POST", projects + "/" + elsewhere.id + "/tasks", { name: "空间外任务" }, 201);
+  await request(a, "PATCH", decision, { decision: "confirmed", taskId: foreignTask.id, taskVersion: foreignTask.version }, 409);
+  await request(a, "PATCH", decision, { decision: "confirmed", taskId: before.id, taskVersion: before.version + 1 }, 409);
+  const link = { decision: "confirmed", taskId: before.id, taskVersion: before.version };
+  await request(a, "PATCH", decision, { decision: "deferred", taskId: null, taskVersion: null }, 200);
+  await request(a, "PATCH", decision, link, 200);
+  await request(a, "PATCH", decision, link, 200);
+  await restart();
+  const stored = await object(a, "GET", api + query);
+  assert.equal(stored.items[0].history.length, 2);
+  assert.equal(stored.items[0].decision.taskId, before.id);
+  assert.equal(stored.items[0].decision.taskName, before.name);
+  assert.deepEqual(await object(a, "GET", taskUrl), before);
+  await request(a, "POST", api + query, { action: "revoke" }, 200);
+  assert.equal((await object(a, "GET", api + query)).config.enabled, false);
+  console.log("PASS AI 关闭到组织授权、原文限定出站模拟、任务候选/版本校验、人工确认与暂缓回读");
+  return { itemId: item.id, decision, task: before };
 }

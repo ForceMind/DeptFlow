@@ -1,0 +1,122 @@
+#!/usr/bin/env bash
+# DeptFlow's production source is fixed. No arbitrary repository/local-source option.
+set -euo pipefail
+umask 077
+readonly source_repository=https://github.com/ForceMind/DeptFlow.git
+revision=dev
+directory=''
+temporary_directory=''
+fail() { printf 'DeptFlow: %s\n' "$*" >&2; exit 1; }
+usage() {
+  printf '%s\n' '用法：bash install-online.sh [--directory PATH] [--revision FULL_SHA|vX.Y.Z]' \
+    '无参数：识别当前同源 dev checkout，否则安装到 $HOME/deptflow。' \
+    '固定来源 https://github.com/ForceMind/DeptFlow.git，默认 dev；不安装依赖，不使用 sudo。'
+}
+while (( $# )); do
+  case "$1" in
+    --directory|--revision)
+      (( $# >= 2 )) || fail "$1 缺少值。"
+      if [[ $1 == --directory ]]; then directory=$2; else revision=$2; fi
+      shift 2 ;;
+    --help|-h) usage; exit 0 ;;
+    *) fail "不支持参数 $1；使用 --help 查看用法。" ;;
+  esac
+done
+[[ $revision == dev || $revision =~ ^[a-fA-F0-9]{40}$ || $revision =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][a-zA-Z0-9.-]+)?$ ]] || fail 'revision 只接受 dev、完整提交 SHA 或 vX.Y.Z 版本标签。'
+[[ $(uname -s) == Linux ]] || fail '在线安装仅支持 Linux。'
+for dependency in git docker flock mktemp; do
+  command -v "$dependency" >/dev/null || fail "缺少 $dependency，请先由服务器维护人安装。"
+done
+docker compose version >/dev/null || fail '需要 Docker Compose v2。'
+docker info >/dev/null 2>&1 || fail '当前用户无法连接 Docker daemon；请先核对 Docker 服务及账号权限。'
+same_origin() {
+  local actual
+  actual=$(git -C "$1" remote get-url origin 2>/dev/null) || return 1
+  [[ $actual == "$source_repository" || $actual == https://github.com/ForceMind/DeptFlow ]]
+}
+if [[ -z $directory ]]; then
+  current_root=$(git rev-parse --show-toplevel 2>/dev/null || true)
+  if [[ -n $current_root ]] && same_origin "$current_root"; then
+    directory=$current_root
+  else
+    directory=${HOME:?HOME 未设置}/deptflow
+  fi
+fi
+[[ ! -L $directory ]] || fail '安装目标不能是符号链接。'
+parent=$(cd -- "$(dirname -- "$directory")" && pwd -P) || fail '目标父目录不存在或不可访问。'
+name=$(basename -- "$directory")
+[[ -n $name && $name != . && $name != .. && $name != / ]] || fail '目标目录无效。'
+directory="$parent/$name"
+# A per-target lock also serializes fresh installations before the target exists.
+lock="$parent/.${name}.installer.lock"
+[[ ! -L $lock && ( ! -e $lock || -f $lock ) ]] || fail '安装锁不是常规文件。'
+exec 9>>"$lock"
+flock -n 9 || fail '同一目录已有安装或升级正在运行。'
+cleanup() {
+  if [[ -n $temporary_directory ]]; then rm -rf -- "$temporary_directory"; fi
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+select_revision() {
+  local repository=$1 selected
+  if [[ $revision == dev ]]; then
+    selected=$(git -C "$repository" rev-parse --verify refs/remotes/origin/dev^{commit})
+  elif [[ $revision == v* ]]; then
+    selected=$(git -C "$repository" rev-parse --verify "refs/tags/${revision}^{commit}") || fail '版本标签不存在。'
+  else
+    selected=$(git -C "$repository" rev-parse --verify "${revision}^{commit}") || fail '提交不存在。'
+  fi
+  git -C "$repository" merge-base --is-ancestor "$selected" refs/remotes/origin/dev || fail '指定版本不属于固定来源的 dev 历史。'
+  local tracked_state
+  tracked_state=$(git -C "$repository" ls-tree -r --name-only "$selected" -- .local) || fail '无法核对目标版本的本地状态路径。'
+  [[ -z $tracked_state ]] || fail '目标版本跟踪了本地状态目录；拒绝部署。'
+  printf '%s\n' "$selected"
+}
+printf 'DeptFlow 固定来源：%s\n目标目录：%s\n选择版本：%s\n' "$source_repository" "$directory" "$revision"
+if [[ -e $directory ]]; then
+  [[ -d $directory ]] || fail '目标已存在且不是目录；不会覆盖。'
+  actual_root=$(git -C "$directory" rev-parse --show-toplevel 2>/dev/null) || fail '目标已有用户目录且不是 Git checkout；不会覆盖。'
+  [[ $(cd -- "$actual_root" && pwd -P) == "$directory" ]] || fail '目标必须是独立仓库根目录。'
+  same_origin "$directory" || fail '已有仓库不是固定 DeptFlow 来源；不会修改。'
+  [[ $(git -C "$directory" branch --show-current) == dev ]] || fail '已有仓库必须处于 dev 分支；不会自动切换分支。'
+  worktree_status=$(git -C "$directory" status --porcelain --untracked-files=normal) || fail '无法核对已有仓库差异。'
+  [[ -z $worktree_status ]] || fail '已有仓库有未提交或未跟踪文件；请先自行处理，不会 stash/reset/clean。'
+  git -C "$directory" -c "remote.origin.url=$source_repository" fetch --tags origin refs/heads/dev:refs/remotes/origin/dev
+  selected=$(select_revision "$directory")
+  git -C "$directory" merge-base --is-ancestor HEAD "$selected" || fail '本地提交无法快进到目标版本；不自动降级或覆盖本地历史。'
+  git -C "$directory" merge --ff-only "$selected"
+else
+  temporary_directory=$(mktemp -d "$parent/.deptflow-install.XXXXXXXX")
+  repository="$temporary_directory/checkout"
+  git init --quiet "$repository"
+  git -C "$repository" remote add origin "$source_repository"
+  git -C "$repository" fetch --tags origin refs/heads/dev:refs/remotes/origin/dev
+  selected=$(select_revision "$repository")
+  git -C "$repository" checkout --quiet -b dev "$selected"
+  # GNU mv's no-clobber plus a post-check protects a directory created meanwhile.
+  mv --no-clobber --no-target-directory -- "$repository" "$directory"
+  [[ ! -e $repository ]] || fail '目标目录在安装期间已被创建；未覆盖。'
+fi
+[[ -f $directory/scripts/deploy.sh ]] || fail '该版本没有 scripts/deploy.sh，无法部署。'
+if [[ ! -f $directory/.local/server/deploy.env ]]; then
+  prompt() {
+    local key=$1 label=$2 value
+    if [[ -z ${!key:-} ]]; then
+      if ! { read -r -p "$label：" value </dev/tty; } 2>/dev/null; then
+        fail "非交互环境须显式设置 $key。"
+      fi
+      [[ -n $value ]] || fail "$key 不能为空。"
+      printf -v "$key" '%s' "$value"
+    fi
+    export "$key"
+  }
+  prompt APP_ORIGIN 'HTTPS 访问地址（例如 https://deptflow.example.com）'
+  prompt ADMIN_EMAIL '首管理员邮箱'
+  prompt ADMIN_NAME '首管理员姓名'
+  prompt ORGANIZATION_NAME '组织名称'
+fi
+printf '将部署提交：%s\n' "$(git -C "$directory" rev-parse HEAD)"
+cd -- "$directory"
+bash scripts/deploy.sh
+printf 'DeptFlow 已完成部署命令。安装位置：%s\n' "$directory"
