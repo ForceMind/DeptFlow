@@ -52,7 +52,8 @@ test.describe("真实工作台", () => {
     await page.getByLabel("邮箱").fill(email);
     await page.getByLabel("密码").fill("incorrect-test-password");
     await page.getByRole("button", { name: "登录", exact: true }).click();
-    await expect(page.getByRole("alert")).toContainText("邮箱或密码不正确");
+    const message = page.getByRole("main").getByRole("alert");
+    await expect(message).toContainText("邮箱或密码不正确");
     await page.getByLabel("密码").fill(password);
     await page.getByRole("button", { name: "登录", exact: true }).click();
     await expect(
@@ -114,7 +115,7 @@ test.describe("真实工作台", () => {
       other.getByRole("row").filter({ hasText: "验收任务" }),
     ).toContainText("已完成");
     await page.getByRole("button", { name: "保存", exact: true }).click();
-    await expect(page.getByRole("alert")).toContainText("数据已发生变化");
+    await expect(message).toContainText("数据已发生变化");
     await expect(page.getByLabel("描述", { exact: true })).toHaveValue(
       "本标签尚未保存的内容",
     );
