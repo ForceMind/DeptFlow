@@ -1,0 +1,155 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1520" height="960" viewBox="0 0 1520 960"><g font-family="Segoe UI, Microsoft YaHei UI, Microsoft YaHei, sans-serif">
+<rect x="0" y="0" width="1520" height="960" rx="0" fill="#F5F7F6" stroke="none"/>
+<rect x="0" y="0" width="216" height="960" rx="0" fill="#122F29" stroke="none"/>
+<path d="M26 24h14l8 8-8 8H26l8-8z M26 43h11l-6 6H20z" fill="#A9E6C3"/>
+<text x="58" y="44" font-size="26" font-weight="650" fill="#F3F8F4" >DeptFlow</text>
+<rect x="16" y="77" width="184" height="47" rx="6" fill="#244B40" stroke="none"/>
+<rect x="27" y="88" width="26" height="26" rx="4" fill="#AFD6BC" stroke="none"/>
+<text x="32" y="106" font-size="15" font-weight="650" fill="#12382D" >研</text>
+<text x="63" y="107" font-size="15" font-weight="600" fill="#FFFFFF" >研发一部</text>
+<g transform="translate(173 93) scale(0.625)" fill="none" stroke="#A7C4B7" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9l7 7 7-7"/></g>
+<text x="27" y="163" font-size="12" font-weight="600" fill="#A7BFB3" >工作空间</text>
+<rect x="12" y="177" width="192" height="37" rx="5" fill="#244B40" stroke="none"/>
+<rect x="12" y="186" width="3" height="19" rx="1" fill="#ACE3BF" stroke="none"/>
+<g transform="translate(28 186) scale(0.75)" fill="none" stroke="#C9F2D8" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h7v9H3z M14 3h7v5h-7z M14 12h7v9h-7z M3 16h7v5H3z"/></g>
+<text x="58" y="201" font-size="15" font-weight="600" fill="#FFFFFF" >驾驶舱</text>
+<g transform="translate(28 229) scale(0.75)" fill="none" stroke="#A7BFB3" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6h7l2 2h10v12h-19z"/></g>
+<text x="58" y="244" font-size="15" font-weight="400" fill="#CBDBD3" >项目</text>
+<g transform="translate(28 272) scale(0.75)" fill="none" stroke="#A7BFB3" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v16H4z M7 12l3 3 7-7"/></g>
+<text x="58" y="287" font-size="15" font-weight="400" fill="#CBDBD3" >任务看板</text>
+<g transform="translate(28 315) scale(0.75)" fill="none" stroke="#A7BFB3" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18v15H3z M7 3v6 M17 3v6 M3 11h18"/></g>
+<text x="58" y="330" font-size="15" font-weight="400" fill="#CBDBD3" >周计划</text>
+<g transform="translate(28 358) scale(0.75)" fill="none" stroke="#A7BFB3" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h10l4 4v14H5z M9 11h6 M9 15h6"/></g>
+<text x="58" y="373" font-size="15" font-weight="400" fill="#CBDBD3" >周报中心</text>
+<g transform="translate(28 401) scale(0.75)" fill="none" stroke="#A7BFB3" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M2 21v-2c0-6 14-6 14 0v2 M17 5c4 1 4 6 0 7 M18 15q4 1 4 5"/></g>
+<text x="58" y="416" font-size="15" font-weight="400" fill="#CBDBD3" >成员</text>
+<g transform="translate(28 444) scale(0.75)" fill="none" stroke="#A7BFB3" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l10 17H2z M12 9v5 M12 16v1"/></g>
+<text x="58" y="459" font-size="15" font-weight="400" fill="#CBDBD3" >风险与问题</text>
+<g transform="translate(28 487) scale(0.75)" fill="none" stroke="#A7BFB3" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2q1 8 9 10-8 1-9 10-2-9-10-10 8-2 10-10z"/></g>
+<text x="58" y="502" font-size="15" font-weight="400" fill="#CBDBD3" >AI 管理助手</text>
+<path d="M23 543 L192 543" fill="none" stroke="#345146" stroke-width="1"/>
+<text x="27" y="577" font-size="12" font-weight="600" fill="#A7BFB3" >常用项目</text>
+<rect x="31" y="605" width="7" height="7" rx="2" fill="#9BD6B5" stroke="none"/>
+<text x="52" y="614" font-size="14" font-weight="400" fill="#CEDFD5" >游戏中心</text>
+<rect x="31" y="642" width="7" height="7" rx="2" fill="#C7B5E4" stroke="none"/>
+<text x="52" y="651" font-size="14" font-weight="400" fill="#CEDFD5" >社交游戏平台</text>
+<rect x="31" y="679" width="7" height="7" rx="2" fill="#D8BE8F" stroke="none"/>
+<text x="52" y="688" font-size="14" font-weight="400" fill="#CEDFD5" >游戏服务器基础设施</text>
+<path d="M22 877 L194 877" fill="none" stroke="#345146" stroke-width="1"/>
+<rect x="24" y="899" width="33" height="33" rx="8" fill="#D4DEB2" stroke="none"/>
+<text x="32" y="922" font-size="17" font-weight="650" fill="#2F4026" >许</text>
+<text x="68" y="911" font-size="14" font-weight="600" fill="#F3F7F4" >许知远</text>
+<text x="68" y="932" font-size="12" font-weight="400" fill="#AAC4B4" >部门负责人</text>
+<rect x="216" y="0" width="1304" height="59" rx="0" fill="#FFFFFF" stroke="none"/>
+<path d="M216 59 L1520 59" fill="none" stroke="#D6DFDA" stroke-width="1"/>
+<g transform="translate(248 20) scale(0.75)" fill="none" stroke="#50675F" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8l10-5 10 5-10 5z M3 12l9 5 9-5 M3 16l9 5 9-5"/></g>
+<text x="277" y="38" font-size="14" font-weight="400" fill="#50675F" >研发一部</text>
+<text x="349" y="38" font-size="14" font-weight="400" fill="#667C74" >/</text>
+<text x="370" y="38" font-size="14" font-weight="600" fill="#192F2A" >驾驶舱</text>
+<g transform="translate(1083 20) scale(0.7083333333333334)" fill="none" stroke="#50675F" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M15 15l6 6 M17 10a7 7 0 1 0-14 0 7 7 0 0 0 14 0z"/></g>
+<text x="1108" y="36" font-size="13" font-weight="400" fill="#50675F" >搜索工作空间</text>
+<path d="M1220 16 L1220 42" fill="none" stroke="#D6DFDA" stroke-width="1"/>
+<g transform="translate(1242 20) scale(0.75)" fill="none" stroke="#50675F" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17h16l-2-4V9a6 6 0 1 0-12 0v4z M10 20h4"/></g>
+<rect x="1288" y="12" width="92" height="34" rx="5" fill="#FFFFFF" stroke="#D6DFDA"/>
+<text x="1334" y="34" font-size="14" font-weight="600" fill="#192F2A" text-anchor="middle">＋  创建</text>
+<rect x="1396" y="16" width="95" height="26" rx="4" fill="#E2EFE8" stroke="none"/>
+<text x="1410" y="34" font-size="14" font-weight="600" fill="#116A53" >示例数据</text>
+<text x="248" y="117" font-size="34" font-weight="650" fill="#192F2A" >管理驾驶舱</text>
+<text x="250" y="148" font-size="15" font-weight="400" fill="#50675F" >11 月 23 日至 29 日   /   第 48 周</text>
+<rect x="1374" y="94" width="115" height="34" rx="5" fill="#FFFFFF" stroke="#D6DFDA"/>
+<text x="1431.5" y="116" font-size="14" font-weight="600" fill="#192F2A" text-anchor="middle">本周   ▾</text>
+<rect x="249" y="178" width="1240" height="108" rx="7" fill="#FFFFFF" stroke="#D6DFDA"/>
+<text x="270" y="207" font-size="14" font-weight="600" fill="#50675F" >进行中的项目</text>
+<text x="269" y="246" font-size="32" font-weight="650" fill="#192F2A" >03</text>
+<text x="321" y="244" font-size="13" font-weight="400" fill="#50675F" >项</text>
+<text x="270" y="269" font-size="13" font-weight="400" fill="#50675F" >本周均有里程碑更新</text>
+<path d="M559 196 L559 268" fill="none" stroke="#D6DFDA" stroke-width="1"/>
+<text x="580" y="207" font-size="14" font-weight="600" fill="#50675F" >本周验收交付</text>
+<text x="579" y="246" font-size="32" font-weight="650" fill="#192F2A" >02</text>
+<text x="631" y="244" font-size="13" font-weight="400" fill="#50675F" >项</text>
+<text x="580" y="269" font-size="13" font-weight="400" fill="#50675F" >已关联交付凭据</text>
+<path d="M869 196 L869 268" fill="none" stroke="#D6DFDA" stroke-width="1"/>
+<text x="890" y="207" font-size="14" font-weight="600" fill="#50675F" >待介入事项</text>
+<text x="889" y="246" font-size="32" font-weight="650" fill="#835415" >02</text>
+<text x="941" y="244" font-size="13" font-weight="400" fill="#50675F" >项</text>
+<text x="890" y="269" font-size="13" font-weight="400" fill="#50675F" >1 项阻塞 · 1 项待决策</text>
+<path d="M1179 196 L1179 268" fill="none" stroke="#D6DFDA" stroke-width="1"/>
+<text x="1200" y="207" font-size="14" font-weight="600" fill="#50675F" >成员周报</text>
+<text x="1199" y="246" font-size="32" font-weight="650" fill="#192F2A" >03 / 04</text>
+<text x="1310" y="244" font-size="13" font-weight="400" fill="#50675F" >份</text>
+<text x="1200" y="269" font-size="13" font-weight="400" fill="#50675F" >1 份尚未提交</text>
+<rect x="249" y="310" width="807" height="283" rx="7" fill="#FFFFFF" stroke="#D6DFDA"/>
+<text x="270" y="345" font-size="19" font-weight="650" fill="#192F2A" >需要我介入</text>
+<text x="951" y="345" font-size="13" font-weight="400" fill="#50675F" >2 项待处理</text>
+<path d="M270 363 L1035 363" fill="none" stroke="#D6DFDA" stroke-width="1"/>
+<rect x="270" y="380" width="36" height="36" rx="6" fill="#F7E6E2" stroke="none"/>
+<g transform="translate(279 389) scale(0.75)" fill="none" stroke="#9D433C" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l10 17H2z M12 9v5 M12 16v1"/></g>
+<text x="319" y="398" font-size="17" font-weight="600" fill="#192F2A" >联调环境尚未开放</text>
+<rect x="692" y="378" width="73" height="24" rx="4" fill="#F7E6E2" stroke="none"/>
+<rect x="701" y="387" width="6" height="6" rx="3" fill="#9D433C" stroke="none"/>
+<text x="713" y="395" font-size="12" font-weight="600" fill="#9D433C" >已阻塞</text>
+<text x="319" y="427" font-size="13" font-weight="400" fill="#50675F" >游戏中心  ·  基础设施组需开放测试环境，客户端验收已阻塞。</text>
+<text x="892" y="400" font-size="14" font-weight="600" fill="#116A53" >协调环境</text>
+<g transform="translate(963 387) scale(0.6666666666666666)" fill="none" stroke="#116A53" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14 M14 7l5 5-5 5"/></g>
+<path d="M270 463 L1035 463" fill="none" stroke="#D6DFDA" stroke-width="1"/>
+<rect x="270" y="485" width="36" height="36" rx="6" fill="#F7ECD8" stroke="none"/>
+<g transform="translate(279 494) scale(0.75)" fill="none" stroke="#835415" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l9 9-9 9-9-9z M12 8v5 M12 16v1"/></g>
+<text x="319" y="503" font-size="17" font-weight="600" fill="#192F2A" >确认大厅入口的发布范围</text>
+<rect x="692" y="483" width="73" height="24" rx="4" fill="#F7ECD8" stroke="none"/>
+<rect x="701" y="492" width="6" height="6" rx="3" fill="#835415" stroke="none"/>
+<text x="713" y="500" font-size="12" font-weight="600" fill="#835415" >待决策</text>
+<text x="319" y="532" font-size="13" font-weight="400" fill="#50675F" >社交游戏平台  ·  产品负责人已提交两版范围，待确定本周验收边界。</text>
+<text x="892" y="505" font-size="14" font-weight="600" fill="#116A53" >查看决策</text>
+<g transform="translate(963 492) scale(0.6666666666666666)" fill="none" stroke="#116A53" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14 M14 7l5 5-5 5"/></g>
+<rect x="1075" y="310" width="414" height="283" rx="7" fill="#FFFFFF" stroke="#D6DFDA"/>
+<text x="1097" y="345" font-size="19" font-weight="650" fill="#192F2A" >本周交付</text>
+<text x="1384" y="345" font-size="13" font-weight="400" fill="#50675F" >已验收 2 项</text>
+<path d="M1097 363 L1467 363" fill="none" stroke="#D6DFDA" stroke-width="1"/>
+<rect x="1099" y="389" width="9" height="9" rx="5" fill="#116A53" stroke="none"/>
+<path d="M1103 401 L1103 477" fill="none" stroke="#D6DFDA" stroke-width="2"/>
+<text x="1124" y="398" font-size="13" font-weight="650" fill="#116A53" >11.24</text>
+<text x="1124" y="426" font-size="16" font-weight="600" fill="#192F2A" >网关限流配置通过压测</text>
+<text x="1124" y="450" font-size="13" font-weight="400" fill="#50675F" >游戏服务器基础设施 · 宋遥</text>
+<rect x="1099" y="481" width="9" height="9" rx="5" fill="#116A53" stroke="none"/>
+<text x="1124" y="490" font-size="13" font-weight="650" fill="#116A53" >11.26</text>
+<text x="1124" y="518" font-size="16" font-weight="600" fill="#192F2A" >大厅入口原型通过评审</text>
+<text x="1124" y="542" font-size="13" font-weight="400" fill="#50675F" >社交游戏平台 · 林禾</text>
+<rect x="249" y="615" width="1240" height="290" rx="7" fill="#FFFFFF" stroke="#D6DFDA"/>
+<text x="270" y="654" font-size="19" font-weight="650" fill="#192F2A" >项目进展</text>
+<text x="1383" y="654" font-size="14" font-weight="600" fill="#116A53" >全部项目  →</text>
+<rect x="250" y="674" width="1238" height="34" rx="0" fill="#F0F4F1" stroke="none"/>
+<text x="270" y="696" font-size="13" font-weight="600" fill="#50675F" >项目 / 负责人</text>
+<text x="656" y="696" font-size="13" font-weight="600" fill="#50675F" >当前阶段</text>
+<text x="834" y="696" font-size="13" font-weight="600" fill="#50675F" >健康状态</text>
+<text x="1041" y="696" font-size="13" font-weight="600" fill="#50675F" >下一里程碑</text>
+<text x="1360" y="696" font-size="13" font-weight="600" fill="#50675F" >计划日期</text>
+<rect x="272" y="724" width="3" height="32" rx="1" fill="#63A983" stroke="none"/>
+<text x="289" y="734" font-size="16" font-weight="600" fill="#192F2A" >游戏中心</text>
+<text x="290" y="755" font-size="13" font-weight="400" fill="#50675F" >江澈</text>
+<text x="656" y="744" font-size="14" font-weight="400" fill="#192F2A" >联调</text>
+<rect x="834" y="725" width="78" height="24" rx="4" fill="#F7E6E2" stroke="none"/>
+<rect x="843" y="734" width="6" height="6" rx="3" fill="#9D433C" stroke="none"/>
+<text x="855" y="742" font-size="12" font-weight="600" fill="#9D433C" >已阻塞</text>
+<text x="1041" y="744" font-size="14" font-weight="400" fill="#192F2A" >登录联调验收</text>
+<text x="1360" y="744" font-size="15" font-weight="600" fill="#192F2A" >11.27</text>
+<path d="M271 770 L1468 770" fill="none" stroke="#D6DFDA" stroke-width="1"/>
+<rect x="272" y="786" width="3" height="32" rx="1" fill="#AD90C9" stroke="none"/>
+<text x="289" y="796" font-size="16" font-weight="600" fill="#192F2A" >社交游戏平台</text>
+<text x="290" y="817" font-size="13" font-weight="400" fill="#50675F" >林禾</text>
+<text x="656" y="806" font-size="14" font-weight="400" fill="#192F2A" >方案评审</text>
+<rect x="834" y="787" width="78" height="24" rx="4" fill="#F7ECD8" stroke="none"/>
+<rect x="843" y="796" width="6" height="6" rx="3" fill="#835415" stroke="none"/>
+<text x="855" y="804" font-size="12" font-weight="600" fill="#835415" >需关注</text>
+<text x="1041" y="806" font-size="14" font-weight="400" fill="#192F2A" >发布范围确认</text>
+<text x="1360" y="806" font-size="15" font-weight="600" fill="#192F2A" >11.30</text>
+<path d="M271 832 L1468 832" fill="none" stroke="#D6DFDA" stroke-width="1"/>
+<rect x="272" y="848" width="3" height="32" rx="1" fill="#BCA06D" stroke="none"/>
+<text x="289" y="858" font-size="16" font-weight="600" fill="#192F2A" >游戏服务器基础设施</text>
+<text x="290" y="879" font-size="13" font-weight="400" fill="#50675F" >宋遥</text>
+<text x="656" y="868" font-size="14" font-weight="400" fill="#192F2A" >测试</text>
+<rect x="834" y="849" width="78" height="24" rx="4" fill="#E2EFE8" stroke="none"/>
+<rect x="843" y="858" width="6" height="6" rx="3" fill="#116A53" stroke="none"/>
+<text x="855" y="866" font-size="12" font-weight="600" fill="#116A53" >正常</text>
+<text x="1041" y="868" font-size="14" font-weight="400" fill="#192F2A" >限流策略灰度</text>
+<text x="1360" y="868" font-size="15" font-weight="600" fill="#192F2A" >12.02</text>
+</g></svg>
