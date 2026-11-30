@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 
 export async function verifyPlanAndDelivery({ request, object, account, actor, login, restart, a, b, oa }) {
   const base = "/api/orgs/" + oa;
@@ -119,4 +120,40 @@ export async function verifyReports({ request, object, account, actor, login, re
   const own = (await object(editor, "GET", reports + week)).items;
   assert.deepEqual(own.map(({ version,decision }) => [version,decision]), [[3,"accepted"],[2,"accepted"],[1,"returned"]]);
   console.log("PASS M2 周报原文可见性、审退修订、固定汇总来源、跨组织权限及重启回读");
+}
+
+export async function verifyReportImports({ request, object, a, b }, { workspace, editor, hidden }) {
+  const week = "?week=2027-01-11";
+  const imports = workspace + "/report-imports" + week;
+  const revisions = workspace + "/reports" + week;
+  const rows = [
+    { email: a.email, body: "  管理员的导入原文\r\n下一行  " },
+    { email: editor.email, body: "空间编辑成员的原文" },
+  ];
+  const payload = { requestId: randomUUID(), rows };
+  await request(editor, "POST", imports, payload, 403);
+  await request(hidden, "POST", imports, payload, 403);
+  await request(b, "POST", imports, payload, 404);
+  await request(a, "POST", imports, { ...payload, rows: [rows[0], { ...rows[1], email: b.email }] }, 400);
+  await request(a, "POST", imports, { ...payload, rows: [rows[0], { ...rows[1], email: a.email.toUpperCase() }] }, 400);
+  assert.deepEqual((await object(a, "GET", revisions)).items, []);
+  const [first, second] = await Promise.all([
+    object(a, "POST", imports, payload, 201),
+    object(a, "POST", imports, payload, 201),
+  ]);
+  assert.notEqual(first.replayed, second.replayed);
+  assert.deepEqual(first.items, second.items);
+  await request(a, "POST", imports, { ...payload, rows: [{ ...rows[0], body: "覆盖请求" }] }, 409);
+  await request(a, "POST", imports, { ...payload, requestId: randomUUID() }, 409);
+  const imported = (await object(a, "GET", revisions)).items;
+  assert.equal(imported.length, 2);
+  const owner = imported.find((item) => item.id === first.items[0].id);
+  assert.equal(owner.body, rows[0].body);
+  assert.equal(owner.importRow, 1);
+  assert.ok(owner.importBatchId);
+  const member = (await object(editor, "GET", revisions)).items;
+  assert.deepEqual(member.map((item) => item.id), [first.items[1].id]);
+  assert.equal(member[0].importBatchId, owner.importBatchId);
+  assert.equal(member[0].importRow, 2);
+  console.log("PASS 批量导入原文保真、同空间权限、整批回滚和并发幂等");
 }

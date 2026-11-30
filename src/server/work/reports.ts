@@ -23,6 +23,8 @@ type Revision = {
   authorName: string;
   version: number;
   body: string;
+  importBatchId: string | null;
+  importRow: number | null;
 };
 type Reviewed = Revision & {
   decision: "accepted" | "returned" | null;
@@ -38,7 +40,8 @@ type Summary = {
   sources: Revision[];
 };
 const historyScope = "organization_id=$1 AND workspace_id=$2 AND week_start=$3";
-const revisionFields = `r.id,r.author_id AS "authorId",r.author_name AS "authorName",r.version,r.body`;
+const revisionFields = `r.id,r.author_id AS "authorId",r.author_name AS "authorName",r.version,r.body,
+  r.import_batch_id AS "importBatchId",r.import_row AS "importRow"`;
 
 export async function reports(request: Request, actor: string, org: string, path: string[]) {
   const workspace = path[1];
@@ -113,7 +116,7 @@ export async function reportSummaries(request: Request, actor: string, org: stri
       `SELECT s.id,s.version,s.body,s.created_at AS "createdAt",sources.items AS sources
       FROM report_summaries s CROSS JOIN LATERAL (
         SELECT jsonb_agg(jsonb_build_object('id',r.id,'authorId',r.author_id,'authorName',r.author_name,
-          'version',r.version,'body',r.body) ORDER BY r.author_name,r.author_id) AS items
+          'version',r.version,'body',r.body,'importBatchId',r.import_batch_id,'importRow',r.import_row) ORDER BY r.author_name,r.author_id) AS items
         FROM report_summary_sources f JOIN report_revisions r ON r.id=f.report_id WHERE f.summary_id=s.id
       ) sources
       WHERE s.organization_id=$1 AND s.workspace_id=$2 AND s.week_start=$3 ORDER BY s.version DESC`,

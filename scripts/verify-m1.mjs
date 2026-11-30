@@ -7,7 +7,7 @@ import { once } from "node:events";
 import net from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 import pg from "pg";
-import { verifyPlanAndDelivery, verifyReports } from "./verify-m2.mjs";
+import { verifyPlanAndDelivery, verifyReportImports, verifyReports } from "./verify-m2.mjs";
 
 const adminUrl = process.env.M1_TEST_ADMIN_URL;
 if (!adminUrl)
@@ -730,6 +730,7 @@ try {
   };
   const reportSpace = await verifyPlanAndDelivery(m2);
   await verifyReports(m2, reportSpace);
+  await verifyReportImports(m2, reportSpace);
   account(
     "reset-password",
     ["--email", editor.email],

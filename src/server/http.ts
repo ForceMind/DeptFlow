@@ -41,14 +41,13 @@ export function guardOrigin(request: Request): void {
     throw new HttpError(403, "请求来源未获允许。");
 }
 
-export async function readJson(request: Request): Promise<unknown> {
+export async function readJson(request: Request, limit = 32 * 1024): Promise<unknown> {
   if (
     request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !==
     "application/json"
   ) {
     throw new HttpError(415, "请使用 JSON 请求。");
   }
-  const limit = 32 * 1024;
   const reader = request.body?.getReader();
   if (!reader) throw new HttpError(400, "请求必须包含数据。");
   let size = 0;
