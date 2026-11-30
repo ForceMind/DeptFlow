@@ -196,8 +196,8 @@ export function PlanningView({
             </div>
             <div className="planning-reference">
               <label>
-                选择已有任务
-                <select
+                <span id="plan-reference-label">选择已有任务</span>
+                <select aria-labelledby="plan-reference-label"
                   value={selected}
                   onChange={(event) => setSelected(event.target.value)}
                 >
@@ -472,8 +472,8 @@ export function PlanningView({
             <h2>不可变发布记录</h2>
             {state.snapshots.length > 0 && (
               <label>
-                快照版本
-                <select
+                <span id="plan-version-label">快照版本</span>
+                <select aria-labelledby="plan-version-label"
                   value={historyVersion}
                   onChange={(e) => setHistoryVersion(Number(e.target.value))}
                 >
@@ -584,8 +584,8 @@ export function TasksView({
       </p>
       <div className="planning-filters">
         <label>
-          项目
-          <select value={project} onChange={(e) => setProject(e.target.value)}>
+          <span id="task-project-filter-label">项目</span>
+          <select aria-labelledby="task-project-filter-label" value={project} onChange={(e) => setProject(e.target.value)}>
             <option value="all">全部项目</option>
             {Object.entries(PROJECT_NAMES).map(([id, name]) => (
               <option key={id} value={id}>
@@ -595,8 +595,8 @@ export function TasksView({
           </select>
         </label>
         <label>
-          成员
-          <select value={owner} onChange={(e) => setOwner(e.target.value)}>
+          <span id="task-member-filter-label">成员</span>
+          <select aria-labelledby="task-member-filter-label" value={owner} onChange={(e) => setOwner(e.target.value)}>
             <option value="all">全部成员</option>
             {[...new Set(state.tasks.map((t) => t.owner))].map((name) => (
               <option key={name}>{name}</option>
@@ -811,8 +811,8 @@ function TaskDetail({
       {!["审核中", "已验收", "已取消"].includes(task.status) && (
         <div className="planning-status-controls">
           <label>
-            更改状态
-            <select
+            <span id="task-status-label">更改状态</span>
+            <select aria-labelledby="task-status-label"
               value={nextStatus}
               onChange={(e) =>
                 setNextStatus(e.target.value as typeof nextStatus)
@@ -876,8 +876,8 @@ function TaskDetail({
               : "成员提交交付"}
           </h3>
           <label>
-            交付说明
-            <textarea
+            <span id="delivery-description-label">交付说明</span>
+            <textarea aria-labelledby="delivery-description-label"
               rows={2}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
@@ -885,8 +885,8 @@ function TaskDetail({
             />
           </label>
           <label>
-            交付凭据
-            <textarea
+            <span id="delivery-evidence-label">交付凭据</span>
+            <textarea aria-labelledby="delivery-evidence-label"
               rows={2}
               value={evidence}
               onChange={(e) => setEvidence(e.target.value)}
@@ -923,8 +923,8 @@ function TaskDetail({
             我已对照验收标准核对凭据
           </label>
           <label>
-            退回理由
-            <textarea
+            <span id="review-reason-label">退回理由</span>
+            <textarea aria-labelledby="review-reason-label"
               rows={2}
               value={reason}
               onChange={(e) => setReason(e.target.value)}

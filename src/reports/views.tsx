@@ -133,8 +133,8 @@ function DocumentEditor({
   return (
     <>
       <label className="report-editor-label">
-        {reportTitles[kind]} · 当前草稿 v{doc.version}
-        <textarea
+        <span id="report-draft-content-label">{reportTitles[kind]} · 当前草稿 v{doc.version}</span>
+        <textarea aria-labelledby="report-draft-content-label"
           className="report-editor"
           value={content}
           onChange={(event) => {
@@ -175,8 +175,8 @@ function DocumentEditor({
       </div>
       <div className="report-export">
         <label>
-          已审核版本
-          <select
+          <span id="report-approved-version-label">已审核版本</span>
+          <select aria-labelledby="report-approved-version-label"
             value={version}
             onChange={(event) => setVersion(event.target.value)}
           >
@@ -348,8 +348,8 @@ export function ReportsView({
         {mode === "single" ? (
           <>
             <label>
-              报告成员
-              <select
+              <span id="report-member-label">报告成员</span>
+              <select aria-labelledby="report-member-label"
                 value={inputMember}
                 onChange={(event) => setInputMember(event.target.value)}
               >
@@ -359,8 +359,8 @@ export function ReportsView({
               </select>
             </label>
             <label>
-              成员原文（每个非空行为一段）
-              <textarea
+              <span id="report-source-label">成员原文（每个非空行为一段）</span>
+              <textarea aria-labelledby="report-source-label"
                 rows={5}
                 value={input}
                 onChange={(event) => setInput(event.target.value)}
@@ -411,8 +411,8 @@ export function ReportsView({
         ) : (
           <>
             <label>
-              批量原文
-              <textarea
+              <span id="report-batch-label">批量原文</span>
+              <textarea aria-labelledby="report-batch-label"
                 rows={9}
                 value={batchInput}
                 onChange={(event) => setBatchInput(event.target.value)}
@@ -470,8 +470,8 @@ export function ReportsView({
         <div className="report-line">
           <h2>{selectedMember} · 原文与提取项</h2>
           <label>
-            原文版本
-            <select
+            <span id="report-source-version-label">原文版本</span>
+            <select aria-labelledby="report-source-version-label"
               value={sourceVersion}
               onChange={(event) => setSourceVersion(event.target.value)}
             >
@@ -563,8 +563,8 @@ export function ReportsView({
           独立记录许知远实际完成的统筹、决策或协调行动，并写明证据位置。成员请求协助不代表负责人已完成协调。
         </p>
         <label>
-          实际行动与依据
-          <textarea
+          <span id="report-manager-action-label">实际行动与依据</span>
+          <textarea aria-labelledby="report-manager-action-label"
             rows={3}
             value={managerEvidence}
             onChange={(event) => setEvidence(event.target.value)}
