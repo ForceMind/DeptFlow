@@ -291,6 +291,14 @@ export async function executeWork(
     if (existing.version !== input.version)
       throw new HttpError(409, "记录已被修改，请刷新并核对最新版本");
     if (method === "DELETE") {
+      if (path.entity === "workspace") {
+        const history = await db.query(
+          "SELECT 1 FROM plan_versions WHERE organization_id=$1 AND workspace_id=$2 UNION ALL SELECT 1 FROM report_revisions WHERE organization_id=$1 AND workspace_id=$2 LIMIT 1",
+          [organizationId, existing.id],
+        );
+        if (history.rowCount)
+          throw new HttpError(409, "该工作空间已有发布或周报历史，须保留空间记录");
+      }
       if (path.entity === "task") {
         const references = await db.query(
           "SELECT 1 FROM weekly_plan_items WHERE organization_id=$1 AND workspace_id=$2 AND task_id=$3 AND deleted_at IS NULL LIMIT 1",

@@ -7,7 +7,7 @@ import { once } from "node:events";
 import net from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 import pg from "pg";
-import { verifyPlanAndDelivery } from "./verify-m2.mjs";
+import { verifyPlanAndDelivery, verifyReports } from "./verify-m2.mjs";
 
 const adminUrl = process.env.M1_TEST_ADMIN_URL;
 if (!adminUrl)
@@ -143,7 +143,7 @@ try {
     await owner.query(
       "CREATE TABLE schema_migrations (name text PRIMARY KEY, checksum text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now())",
     );
-    for (const file of ["001-identity.sql", "002-work.sql"]) {
+    for (const file of ["001-identity.sql", "002-work.sql", "003-members-milestones.sql", "004-plans.sql"]) {
       const sql = (
         await readFile(
           new URL("../db/migrations/" + file, import.meta.url),
@@ -724,10 +724,12 @@ try {
   await request(a, "DELETE", wp, { version: wedit.version }, [200, 204]);
   assert.equal((await object(a, "GET", wa)).items.length, 0);
   assert.equal((await object(b, "GET", wb)).items.length, 1);
-  await verifyPlanAndDelivery({
+  const m2 = {
     request, object, account, actor, login, a, b, oa,
     restart: async () => { await stop(); await start(); },
-  });
+  };
+  const reportSpace = await verifyPlanAndDelivery(m2);
+  await verifyReports(m2, reportSpace);
   account(
     "reset-password",
     ["--email", editor.email],

@@ -8,3 +8,4 @@ GRANT SELECT, INSERT, UPDATE ON workspaces, projects, tasks, milestones, weekly_
   auth_sessions, auth_login_limits TO deptflow_app;
 GRANT INSERT ON work_audit, member_audit TO deptflow_app;
 GRANT SELECT, INSERT ON plan_versions, task_deliveries, delivery_reviews TO deptflow_app;
+GRANT SELECT, INSERT ON report_revisions, report_reviews, report_summaries, report_summary_sources TO deptflow_app;

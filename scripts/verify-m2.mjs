@@ -73,3 +73,50 @@ export async function verifyPlanAndDelivery({ request, object, account, actor, l
   console.log("PASS M2 计划冻结版本、并发发布、交付退回补交和验收、重启回读与权限撤销");
   return { base, workspace, ws, week, editor, hidden };
 }
+
+export async function verifyReports({ request, object, account, actor, login, restart, a, b, oa }, { workspace, ws, week, editor, hidden }) {
+  const peer = actor("m2-peer@example.test");
+  account("member", ["--organization", oa, "--email", peer.email, "--name", "协作成员",
+    "--role", "editor", "--workspace", ws.id], peer.password);
+  const passive = actor("m2-passive@example.test");
+  account("member", ["--organization", oa, "--email", passive.email, "--name", "只读成员",
+    "--role", "viewer", "--workspace", ws.id], passive.password);
+  await login(peer);
+  await login(passive);
+  const reports = workspace + "/reports";
+  const summaries = workspace + "/report-summaries" + week;
+  const body = { body: "成员原文第一版" };
+  const first = await object(editor, "POST", reports + week, body, 201);
+  await request(editor, "POST", reports + week, body, 409);
+  await request(passive, "POST", reports + week, body, 403);
+  await request(peer, "PATCH", reports + "/" + first.id + week, { decision: "accepted", note: "" }, 403);
+  for (const outside of [hidden, b]) await request(outside, "GET", reports + week, undefined, 404);
+  assert.deepEqual((await object(peer, "GET", reports + week)).items, []);
+  assert.equal((await object(a, "GET", reports + week)).items[0].body, body.body);
+  await object(a, "PATCH", reports + "/" + first.id + week, { decision: "returned", note: "补充成果" });
+  const revised = await object(editor, "POST", reports + week, { body: "成员原文第二版，已补足" }, 201);
+  await object(a, "PATCH", reports + "/" + revised.id + week, { decision: "accepted", note: "证据已核对" });
+  const source = (await object(a, "GET", summaries)).eligible;
+  assert.deepEqual(source.map(({ id }) => id), [revised.id]);
+  await request(a, "POST", summaries, { body: "旧来源应拒绝", sourceIds: [first.id] }, 409);
+  await request(editor, "GET", summaries, undefined, 403);
+  await request(b, "GET", summaries, undefined, 404);
+  const firstSummary = await object(a, "POST", summaries, { body: "依照第二版汇总", sourceIds: [revised.id] }, 201);
+  const latest = await object(editor, "POST", reports + week, { body: "成员原文第三版" }, 201);
+  assert.deepEqual((await object(a, "GET", summaries)).eligible, []);
+  const additional = await object(peer, "POST", reports + week, { body: "独立成员的原文" }, 201);
+  const peerView = await object(peer, "GET", reports + week);
+  assert.deepEqual(peerView.items.map(({ id }) => id), [additional.id]);
+  await object(a, "PATCH", reports + "/" + additional.id + week, { decision: "accepted", note: "" });
+  await object(a, "PATCH", reports + "/" + latest.id + week, { decision: "accepted", note: "" });
+  await request(a, "POST", summaries, { body: "不能漏报", sourceIds: [latest.id] }, 409);
+  const next = await object(a, "POST", summaries, { body: "当前全量人工汇总", sourceIds: [latest.id, additional.id] }, 201);
+  assert.equal(next.version, 2);
+  await restart();
+  const archived = await object(a, "GET", summaries);
+  assert.deepEqual(archived.items[1], firstSummary);
+  assert.equal(archived.items[1].sources[0].body, "成员原文第二版，已补足");
+  const own = (await object(editor, "GET", reports + week)).items;
+  assert.deepEqual(own.map(({ version,decision }) => [version,decision]), [[3,"accepted"],[2,"accepted"],[1,"returned"]]);
+  console.log("PASS M2 周报原文可见性、审退修订、固定汇总来源、跨组织权限及重启回读");
+}
