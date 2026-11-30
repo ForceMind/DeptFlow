@@ -41,7 +41,7 @@ export function insecureLoopbackAllowed(request: Request): boolean {
       configured.protocol === "http:" &&
       loopback.includes(configured.hostname) &&
       internal.protocol === "http:" &&
-      loopback.includes(internal.hostname) &&
+      [...loopback, "0.0.0.0", "[::]"].includes(internal.hostname) &&
       internal.port === configured.port &&
       (request.headers.get("host") ?? internal.host) === configured.host &&
       request.headers.get("origin") === configured.origin

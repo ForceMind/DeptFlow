@@ -73,6 +73,13 @@ describe("安全会话和显式开发 HTTP", () => {
       headers: { host: "127.0.0.1:3100", origin: "http://127.0.0.1:3100" },
     });
     expect(insecureLoopbackAllowed(normalized)).toBe(true);
+    const boundToContainer = new Request("http://0.0.0.0:3100/api/session", {
+      headers: { host: "127.0.0.1:3100", origin: "http://127.0.0.1:3100" },
+    });
+    expect(insecureLoopbackAllowed(boundToContainer)).toBe(true);
+    expect(insecureLoopbackAllowed(new Request("http://0.0.0.0:3100/api/session", {
+      headers: { host: "elsewhere.test", origin: "http://127.0.0.1:3100" },
+    }))).toBe(false);
     expect(insecureLoopbackAllowed(request("http://127.0.0.1:3100"))).toBe(
       true,
     );
