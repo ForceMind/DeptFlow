@@ -10,6 +10,7 @@ import {
 import "./live.css";
 import { Members } from "./Members";
 import { WeeklyPlan } from "./WeeklyPlan";
+import { TaskDeliveries } from "./TaskDeliveries";
 import { Dashboard, type SpaceLink } from "./Dashboard";
 import { request, errorText, type Failure } from "./api";
 
@@ -792,6 +793,9 @@ export default function LiveWorkspace() {
                                   删除
                                 </button>
                               </div>
+                            )}
+                            {level === "task" && (
+                              <TaskDeliveries key={collection + "/" + detail.id} taskUrl={collection + "/" + detail.id} />
                             )}
                           </>
                         )

@@ -3,6 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { addDays, mondayOf, todayInShanghai } from "../work-week";
 import { errorText, request } from "./api";
+import { PlanHistory } from "./PlanHistory";
 
 type Entry = {
   id: string;
@@ -31,6 +32,7 @@ export function WeeklyPlan({
   const [data, setData] = useState<Plan>();
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [publishing, setPublishing] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [editing, setEditing] = useState<Entry>();
@@ -115,21 +117,21 @@ export function WeeklyPlan({
         <div className="live-actions">
           <button
             className="live-button"
-            disabled={busy || week <= "0001-01-01"}
+            disabled={busy || publishing || week <= "0001-01-01"}
             onClick={() => changeWeek(addDays(week, -7))}
           >
             上一周
           </button>
           <button
             className="live-button"
-            disabled={busy}
+            disabled={busy || publishing}
             onClick={() => changeWeek(mondayOf(todayInShanghai()))}
           >
             本周
           </button>
           <button
             className="live-button"
-            disabled={busy || week >= "9999-12-20"}
+            disabled={busy || publishing || week >= "9999-12-20"}
             onClick={() => changeWeek(addDays(week, 7))}
           >
             下一周
@@ -137,7 +139,7 @@ export function WeeklyPlan({
           {canEdit && (
             <button
               className="live-button live-primary"
-              disabled={loading || busy || !data.candidates.length}
+              disabled={loading || busy || publishing || !data.candidates.length}
               onClick={() => {
                 setEditing(undefined);
                 setForm(true);
@@ -153,7 +155,7 @@ export function WeeklyPlan({
           {error}{" "}
           <button
             className="live-link"
-            disabled={busy}
+            disabled={busy || publishing}
             onClick={() => {
               setError("");
               setForm(false);
@@ -170,7 +172,7 @@ export function WeeklyPlan({
           {notice}
         </p>
       )}
-      <div className="live-grid">
+      <div className="live-grid live-section">
         <section className="live-panel">
           <h2>本周安排</h2>
           {loading ? (
@@ -205,7 +207,7 @@ export function WeeklyPlan({
                           <div className="live-actions">
                             <button
                               className="live-link"
-                              disabled={busy}
+                              disabled={busy || publishing}
                               onClick={() => {
                                 setEditing(entry);
                                 setForm(true);
@@ -215,7 +217,7 @@ export function WeeklyPlan({
                             </button>
                             <button
                               className="live-link live-danger"
-                              disabled={busy}
+                              disabled={busy || publishing}
                               onClick={() => setRemoving(entry)}
                             >
                               移除
@@ -282,13 +284,16 @@ export function WeeklyPlan({
                 />
               </label>
               <div className="live-actions">
-                <button className="live-button live-primary" disabled={busy}>
+                <button
+                  className="live-button live-primary"
+                  disabled={busy || publishing}
+                >
                   保存计划
                 </button>
                 <button
                   className="live-button"
                   type="button"
-                  disabled={busy}
+                  disabled={busy || publishing}
                   onClick={() => setForm(false)}
                 >
                   取消
@@ -298,6 +303,14 @@ export function WeeklyPlan({
           </section>
         )}
       </div>
+      <PlanHistory
+        key={`${workspaceUrl}:${week}`}
+        workspaceUrl={workspaceUrl}
+        week={week}
+        draftRevision={revision}
+        draftBusy={busy || loading || form || !!removing}
+        onBusyChange={setPublishing}
+      />
       {removing && (
         <div className="live-overlay">
           <section
@@ -311,14 +324,14 @@ export function WeeklyPlan({
             <div className="live-actions">
               <button
                 className="live-button"
-                disabled={busy}
+                disabled={busy || publishing}
                 onClick={() => setRemoving(undefined)}
               >
                 取消
               </button>
               <button
                 className="live-button live-delete"
-                disabled={busy}
+                disabled={busy || publishing}
                 onClick={() =>
                   void mutate(removing, "DELETE", { version: removing.version })
                 }
