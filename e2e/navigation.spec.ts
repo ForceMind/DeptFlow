@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 test("项目筛选、详情和历史导航保留上下文", async ({ page }) => {
-  await page.goto("/#projects");
+  await page.goto("/demo#projects");
   await page.getByLabel("项目名称", { exact: true }).fill("游戏中心");
   await page
     .locator("main")
@@ -38,7 +38,7 @@ test("九个入口可独立访问，窄屏导航可操作", async ({ page }) => 
     ["copilot", "AI 管理助手"],
     ["risks", "风险与问题"],
   ]) {
-    await page.goto("/#" + route);
+    await page.goto("/demo#" + route);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(title);
   }
   await page.getByRole("button", { name: "打开导航" }).click();

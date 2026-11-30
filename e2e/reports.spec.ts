@@ -16,7 +16,7 @@ async function downloadMarkdown(page: Page): Promise<string> {
 }
 
 test("成员原文修订、人工核对与三类报告独立审核导出", async ({ page }) => {
-  await page.goto("/#reports");
+  await page.goto("/demo#reports");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("周报中心");
   await page.getByRole("button", { name: "录入成员周报", exact: true }).click();
   await expect(page).toHaveURL(/#reports$/);

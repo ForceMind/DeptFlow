@@ -1,0 +1,51 @@
+import { requireUser } from "../../../../../server/auth";
+import {
+  errorResponse,
+  guardOrigin,
+  HttpError,
+  json,
+  readJson,
+} from "../../../../../server/http";
+import { executeWork } from "../../../../../server/work/service";
+import {
+  parseInput,
+  parseWorkPath,
+  validId,
+} from "../../../../../server/work/validation";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+type Context = { params: Promise<{ orgId: string; resource: string[] }> };
+async function handle(request: Request, context: Context): Promise<Response> {
+  try {
+    if (request.method !== "GET") guardOrigin(request);
+    const user = await requireUser(request);
+    const { orgId, resource } = await context.params;
+    if (!validId(orgId)) throw new HttpError(404, "未找到资源");
+    const path = parseWorkPath(resource);
+    if (
+      path.collection
+        ? !["GET", "POST"].includes(request.method)
+        : !["GET", "PATCH", "DELETE"].includes(request.method)
+    )
+      throw new HttpError(405, "此资源不支持该操作");
+    const input =
+      request.method === "GET"
+        ? undefined
+        : parseInput(path.entity, request.method, await readJson(request));
+    const value = await executeWork(
+      user.id,
+      orgId,
+      path,
+      request.method,
+      input,
+    );
+    return json(value, request.method === "POST" ? 201 : 200);
+  } catch (error) {
+    return errorResponse(error);
+  }
+}
+export const GET = handle;
+export const POST = handle;
+export const PATCH = handle;
+export const DELETE = handle;

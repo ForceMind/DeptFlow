@@ -1,5 +1,5 @@
-import Workspace from "../workspace/Workspace";
+import LiveWorkspace from "../live/LiveWorkspace";
 
 export default function Home() {
-  return <Workspace />;
+  return <LiveWorkspace />;
 }

@@ -1,6 +1,6 @@
 # DeptFlow 架构设计
 
-M0 原型采用 Next.js App Router、React 与严格 TypeScript。工作台持有当前标签页的示例状态，计划与周报模块通过纯函数生成下一状态。驾驶舱、项目、团队及报告从同一组任务和交付中读取数据。蓝紫主题使用原生 CSS 变量。后文为完整产品目标；认证、服务端权限和 PostgreSQL 在 M1 接入。进度见[实施计划](IMPLEMENTATION_PLAN.md)。
+M0 原型采用 Next.js App Router、React 与严格 TypeScript。工作台持有当前标签页的示例状态，计划与周报模块通过纯函数生成下一状态。驾驶舱、项目、团队及报告从同一组任务和交付中读取数据。蓝紫主题使用原生 CSS 变量。原型位于 `/demo`。M1 首页由 `src/live` 调用同源 Route Handlers，`src/server` 负责会话、权限、校验、事务和审计，数据保存在 PostgreSQL。后文包含后续产品目标。进度见[实施计划](IMPLEMENTATION_PLAN.md)。
 
 ## 产品边界与技术选择
 
@@ -11,7 +11,7 @@ DeptFlow 采用模块化单体，围绕“目标 → 项目 → 任务 → 计�
 | Web 与服务端 | Next.js、React、TypeScript 严格模式 | 先维护一个应用；路由负责协议适配，业务规则进入服务层 |
 | 样式与组件 | Tailwind CSS、按需采用 shadcn/ui | 遵循已确认 Design System，不以组件库默认外观代替设计 |
 | 输入与契约 | Zod | 服务端验证必需；客户端验证只改善反馈 |
-| 持久化 | PostgreSQL、Drizzle ORM | 显式约束、事务、可审阅迁移；M1 接入 |
+| 持久化 | PostgreSQL、node-postgres 和 SQL 迁移 | 事务、数据库约束及迁移选择见 [M1 决策](decisions/0002-m1-postgresql.md) |
 | 测试 | Vitest；Playwright 作为后续浏览器测试候选 | 本机浏览器测试须取得本任务具体授权，默认执行非浏览器检查 |
 | 私有部署 | Docker Compose | 应用与数据库起步；有附件后增加私有对象存储，无需 Kubernetes |
 | CI | GitHub Actions | 检查和构建；不默认发布、部署或修改云资源 |

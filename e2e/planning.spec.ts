@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 test("大厅原型从已有任务进入周计划，退回补交验收并回读成果归属", async ({
   page,
 }) => {
-  await page.goto("/#planning");
+  await page.goto("/demo#planning");
   await expect(
     page.getByRole("heading", { name: "周计划管理", exact: true }),
   ).toBeVisible();
@@ -113,7 +113,7 @@ test("大厅原型从已有任务进入周计划，退回补交验收并回读�
 });
 
 test("未验收依赖不能开始，错误保留任务状态", async ({ page }) => {
-  await page.goto("/#tasks/fallback");
+  await page.goto("/demo#tasks/fallback");
   await expect(
     page.getByRole("heading", { name: "复核异常回退记录", exact: true }),
   ).toBeVisible();

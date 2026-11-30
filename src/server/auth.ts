@@ -1,0 +1,147 @@
+import { createHash, randomBytes } from "node:crypto";
+import bcrypt from "bcryptjs";
+import { pool, transaction } from "./db";
+import { HttpError } from "./http";
+
+export const SESSION_COOKIE = "deptflow_session";
+const SESSION_SECONDS = 12 * 60 * 60;
+const LOGIN_LIMIT = 10;
+let dummyHash: Promise<string> | undefined;
+export type AuthUser = { id: string; email: string; name: string };
+export type AuthOrganization = {
+  id: string;
+  name: string;
+  role: "admin" | "member";
+};
+type SessionUser = AuthUser & { password_hash: string };
+
+export function tokenDigest(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
+}
+export function sessionToken(request: Request): string | null {
+  const cookies = request.headers.get("cookie")?.split(";") ?? [];
+  const values = cookies
+    .map((cookie) => cookie.trim())
+    .filter((cookie) => cookie.startsWith(`${SESSION_COOKIE}=`));
+  if (values.length !== 1) return null;
+  const token = values[0]!.slice(SESSION_COOKIE.length + 1);
+  return /^[a-f0-9]{64}$/.test(token) ? token : null;
+}
+export function insecureLoopbackAllowed(request: Request): boolean {
+  if (
+    process.env.SESSION_ALLOW_INSECURE_LOOPBACK !== "true" ||
+    !process.env.APP_ORIGIN
+  )
+    return false;
+  try {
+    const configured = new URL(process.env.APP_ORIGIN);
+    const internal = new URL(request.url);
+    const loopback = ["localhost", "127.0.0.1", "[::1]"];
+    return (
+      configured.protocol === "http:" &&
+      loopback.includes(configured.hostname) &&
+      internal.protocol === "http:" &&
+      loopback.includes(internal.hostname) &&
+      internal.port === configured.port &&
+      (request.headers.get("host") ?? internal.host) === configured.host &&
+      request.headers.get("origin") === configured.origin
+    );
+  } catch {
+    return false;
+  }
+}
+export function cookieHeader(
+  request: Request,
+  token: string,
+  clear = false,
+): string {
+  const secure = insecureLoopbackAllowed(request) ? "" : "; Secure";
+  return `${SESSION_COOKIE}=${clear ? "" : token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${clear ? 0 : SESSION_SECONDS}${secure}${clear ? "; Expires=Thu, 01 Jan 1970 00:00:00 GMT" : ""}`;
+}
+export async function requireUser(request: Request): Promise<AuthUser> {
+  const token = sessionToken(request);
+  if (!token) throw new HttpError(401, "请先登录。");
+  const result = await pool().query<AuthUser>(
+    `SELECT u.id, u.email, u.name FROM auth_sessions s JOIN app_users u ON u.id=s.user_id
+    WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at>now()`,
+    [tokenDigest(token)],
+  );
+  if (!result.rows[0])
+    throw new HttpError(401, "会话已过期或已撤销，请重新登录。");
+  return result.rows[0];
+}
+export async function organizationsForUser(
+  userId: string,
+): Promise<AuthOrganization[]> {
+  const result = await pool().query<AuthOrganization>(
+    `SELECT o.id, o.name, m.role FROM org_members m JOIN organizations o ON o.id=m.organization_id WHERE m.user_id=$1 ORDER BY o.name,o.id`,
+    [userId],
+  );
+  return result.rows;
+}
+export async function login(
+  request: Request,
+  email: string,
+  password: string,
+): Promise<{ user: AuthUser; token: string }> {
+  if (
+    new URL(request.url).protocol !== "https:" &&
+    !insecureLoopbackAllowed(request)
+  )
+    throw new HttpError(
+      503,
+      "登录需要 HTTPS；本地开发仅可显式启用 loopback HTTP。",
+    );
+  const normalized = email.trim().toLowerCase();
+  const reserved = await pool().query<{ attempts: number }>(
+    `INSERT INTO auth_login_limits(key,attempts) VALUES ($1,1)
+    ON CONFLICT(key) DO UPDATE SET
+      attempts=CASE WHEN auth_login_limits.window_started_at <= now()-interval '10 minutes' THEN 1 ELSE LEAST(auth_login_limits.attempts+1,11) END,
+      window_started_at=CASE WHEN auth_login_limits.window_started_at <= now()-interval '10 minutes' THEN now() ELSE auth_login_limits.window_started_at END
+    RETURNING attempts`,
+    [tokenDigest(normalized)],
+  );
+  if (reserved.rows[0]!.attempts > LOGIN_LIMIT)
+    throw new HttpError(429, "登录尝试过多，请在十分钟后重试。");
+  const result = await pool().query<SessionUser>(
+    "SELECT id,email,name,password_hash FROM app_users WHERE email=$1",
+    [normalized],
+  );
+  const stored = result.rows[0];
+  dummyHash ??= bcrypt.hash("deptflow-timing-only-dummy-password", 12);
+  const validLength =
+    password.length > 0 && Buffer.byteLength(password, "utf8") <= 72;
+  const valid = await bcrypt.compare(
+    validLength ? password : "invalid-password-input",
+    stored?.password_hash ?? (await dummyHash),
+  );
+  if (!stored || !validLength || !valid)
+    throw new HttpError(401, "邮箱或密码不正确。");
+  const token = randomBytes(32).toString("hex");
+  // Lock the account while inserting a session. Password reset takes the same row
+  // lock; a compare against the old hash can never create a post-reset session.
+  await transaction(async (client) => {
+    const current = await client.query<{ password_hash: string }>(
+      "SELECT password_hash FROM app_users WHERE id=$1 FOR UPDATE",
+      [stored.id],
+    );
+    if (current.rows[0]?.password_hash !== stored.password_hash)
+      throw new HttpError(401, "邮箱或密码不正确。");
+    await client.query(
+      `INSERT INTO auth_sessions(token_hash,user_id,expires_at) VALUES($1,$2,now()+interval '12 hours')`,
+      [tokenDigest(token), stored.id],
+    );
+  });
+  return {
+    user: { id: stored.id, email: stored.email, name: stored.name },
+    token,
+  };
+}
+export async function logout(request: Request): Promise<void> {
+  const token = sessionToken(request);
+  if (token)
+    await pool().query(
+      "UPDATE auth_sessions SET revoked_at=COALESCE(revoked_at,now()) WHERE token_hash=$1",
+      [tokenDigest(token)],
+    );
+}

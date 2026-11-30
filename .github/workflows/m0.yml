@@ -1,4 +1,4 @@
-name: M0 prototype
+name: DeptFlow verification
 on:
   push:
     branches: [dev, main]
@@ -10,17 +10,44 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 18
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: deptflow_ci
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - "127.0.0.1:5432:5432"
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 12
     env:
       NEXT_TELEMETRY_DISABLED: "1"
+      DATABASE_URL: postgresql://postgres@127.0.0.1:5432/deptflow_ci
+      M1_TEST_ADMIN_URL: postgresql://postgres@127.0.0.1:5432/postgres
+      APP_ORIGIN: http://127.0.0.1:3100
+      SESSION_ALLOW_INSECURE_LOOPBACK: "true"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: npm run db:migrate
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - run: npm run test:m1
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
+      - name: Restore the CI database into a separate PostgreSQL database
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker exec "$PG_CONTAINER" pg_dump -U postgres -Fc -f /tmp/deptflow.dump deptflow_ci
+          docker exec "$PG_CONTAINER" createdb -U postgres deptflow_restored
+          docker exec "$PG_CONTAINER" pg_restore --exit-on-error -U postgres -d deptflow_restored /tmp/deptflow.dump
+          query="SELECT (SELECT count(*) FROM tasks), (SELECT count(*) FROM work_audit), (SELECT string_agg(id::text, ',' ORDER BY id) FROM work_audit)"
+          original=$(docker exec "$PG_CONTAINER" psql -XAt -U postgres -d deptflow_ci -c "$query")
+          restored=$(docker exec "$PG_CONTAINER" psql -XAt -U postgres -d deptflow_restored -c "$query")
+          test "$(docker exec "$PG_CONTAINER" psql -XAt -U postgres -d deptflow_ci -c 'SELECT count(*) FROM work_audit')" -gt 0
+          test "$restored" = "$original"

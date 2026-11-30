@@ -1,0 +1,355 @@
+.live-shell,
+.live-login {
+  --l-ink: #202c4c;
+  --l-muted: #53617f;
+  --l-line: #d8e0f1;
+  --l-panel: #fff;
+  --l-canvas: #f3f6ff;
+  --l-accent: #315bcd;
+  min-height: 100vh;
+  color: var(--l-ink);
+  background: var(--l-canvas);
+  font-family:
+    Segoe UI,
+    Microsoft YaHei UI,
+    sans-serif;
+}
+.live-shell *,
+.live-login * {
+  box-sizing: border-box;
+}
+.live-shell.live-dark {
+  --l-ink: #eef3ff;
+  --l-muted: #b9c7e2;
+  --l-line: #405174;
+  --l-panel: #202c49;
+  --l-canvas: #151d34;
+  --l-accent: #9abfff;
+}
+.live-shell {
+  display: grid;
+  grid-template-columns: 216px minmax(0, 1fr);
+}
+.live-sidebar {
+  background: #23335e;
+  color: #edf3ff;
+  min-height: 100vh;
+  padding: 24px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+.live-brand {
+  font-size: 22px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.live-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  background: #9abfff;
+  color: #23335e;
+  border-radius: 8px;
+  font-weight: 800;
+}
+.live-org {
+  font-size: 12px;
+  color: #c1cfee;
+  display: grid;
+  gap: 8px;
+}
+.live-org select {
+  background: #344875;
+  color: #fff;
+  border: 1px solid #516794;
+  border-radius: 5px;
+  padding: 9px;
+}
+.live-nav-label {
+  margin: 0;
+  color: #aebde0;
+  font-size: 12px;
+}
+.live-sidebar nav {
+  display: grid;
+  gap: 5px;
+  margin-top: -12px;
+}
+.live-sidebar nav button,
+.live-sidebar-foot button {
+  border: 0;
+  text-align: left;
+  color: #d5def3;
+  background: transparent;
+  padding: 10px;
+  border-radius: 5px;
+  font: inherit;
+  cursor: pointer;
+}
+.live-sidebar nav button.active {
+  background: #344875;
+  color: #fff;
+  border-left: 3px solid #9abfff;
+}
+.live-sidebar nav button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.live-sidebar-foot {
+  margin-top: auto;
+  display: grid;
+  gap: 10px;
+  font-size: 14px;
+}
+.live-sidebar-foot a {
+  color: #c6d6ff;
+}
+.live-sidebar-foot button {
+  padding: 0;
+}
+.live-main {
+  min-width: 0;
+}
+.live-top {
+  min-height: 60px;
+  background: var(--l-panel);
+  border-bottom: 1px solid var(--l-line);
+  padding: 12px 32px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.live-content {
+  padding: 32px;
+  max-width: 1600px;
+  margin: auto;
+}
+.live-heading,
+.live-panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+}
+.live-heading {
+  margin-bottom: 24px;
+}
+.live-heading h1 {
+  font-size: 32px;
+  margin: 6px 0;
+}
+.live-eyebrow {
+  color: var(--l-accent);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  margin: 0;
+}
+.live-muted {
+  color: var(--l-muted);
+}
+.live-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.live-button {
+  border: 1px solid var(--l-line);
+  background: var(--l-panel);
+  color: var(--l-ink);
+  padding: 9px 14px;
+  border-radius: 5px;
+  font: inherit;
+  cursor: pointer;
+}
+.live-button:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+.live-primary {
+  background: #315bcd;
+  border-color: #315bcd;
+  color: #fff;
+}
+.live-delete {
+  background: #a8433d;
+  border-color: #a8433d;
+  color: #fff;
+}
+.live-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 380px);
+  gap: 20px;
+  align-items: start;
+}
+.live-grid > section:first-child:only-child {
+  grid-column: 1/-1;
+}
+.live-panel,
+.live-login-card,
+.live-dialog {
+  background: var(--l-panel);
+  border: 1px solid var(--l-line);
+  border-radius: 7px;
+  padding: 22px;
+}
+.live-panel h2,
+.live-dialog h2 {
+  font-size: 19px;
+  margin: 0 0 16px;
+}
+.live-table-wrap {
+  overflow: auto;
+}
+.live-panel table {
+  border-collapse: collapse;
+  width: 100%;
+  text-align: left;
+}
+.live-panel th,
+.live-panel td {
+  padding: 13px 10px;
+  border-bottom: 1px solid var(--l-line);
+  vertical-align: top;
+}
+.live-panel th {
+  font-size: 12px;
+  color: var(--l-muted);
+}
+.live-link {
+  color: var(--l-accent);
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+.live-danger {
+  color: #bd554e;
+}
+.live-badge {
+  font-size: 12px;
+  background: #e8eeff;
+  color: #315bcd;
+  padding: 4px 8px;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+.live-form {
+  display: grid;
+  gap: 16px;
+}
+.live-form label {
+  display: grid;
+  gap: 7px;
+  font-weight: 600;
+}
+.live-form input,
+.live-form textarea,
+.live-form select {
+  width: 100%;
+  border: 1px solid var(--l-line);
+  border-radius: 5px;
+  background: var(--l-panel);
+  color: var(--l-ink);
+  font: inherit;
+  padding: 10px;
+}
+.live-form textarea {
+  min-height: 100px;
+  resize: vertical;
+}
+.live-error,
+.live-notice {
+  padding: 12px 15px;
+  border-radius: 5px;
+  margin-bottom: 16px;
+}
+.live-error {
+  background: #fbeae7;
+  color: #8a302c;
+}
+.live-notice {
+  background: #e8eeff;
+  color: #233f88;
+}
+.live-overlay {
+  position: fixed;
+  inset: 0;
+  background: #10182eb3;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  z-index: 10;
+}
+.live-dialog {
+  width: min(100%, 440px);
+}
+.live-dialog .live-actions {
+  justify-content: flex-end;
+}
+.live-login {
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+.live-login-card {
+  width: min(100%, 420px);
+  display: grid;
+  gap: 16px;
+}
+.live-login-card h1,
+.live-login-card p {
+  margin: 0;
+}
+.live-login-card a {
+  color: #315bcd;
+}
+.live-shell button:focus-visible,
+.live-shell a:focus-visible,
+.live-shell input:focus-visible,
+.live-shell textarea:focus-visible,
+.live-shell select:focus-visible,
+.live-login :focus-visible {
+  outline: 2px solid #6950ba;
+  outline-offset: 2px;
+}
+@media (max-width: 800px) {
+  .live-shell {
+    grid-template-columns: 1fr;
+  }
+  .live-sidebar {
+    min-height: 0;
+    padding: 16px;
+    gap: 12px;
+  }
+  .live-sidebar nav {
+    display: flex;
+    flex-wrap: wrap;
+    margin: 0;
+  }
+  .live-sidebar-foot {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .live-top {
+    padding: 12px 16px;
+  }
+  .live-content {
+    padding: 20px 16px;
+  }
+  .live-heading {
+    flex-wrap: wrap;
+  }
+  .live-grid {
+    grid-template-columns: 1fr;
+  }
+}
