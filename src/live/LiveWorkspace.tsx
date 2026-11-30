@@ -8,6 +8,10 @@ import {
   type FormEvent,
 } from "react";
 import "./live.css";
+import { Members } from "./Members";
+import { WeeklyPlan } from "./WeeklyPlan";
+import { Dashboard, type SpaceLink } from "./Dashboard";
+import { request, errorText, type Failure } from "./api";
 
 type Org = { id: string; name: string; role: "admin" | "member" };
 type Session = {
@@ -22,44 +26,18 @@ type Row = {
   access?: "admin" | "editor" | "viewer";
   stage?: string;
   status?: string;
+  dueOn?: string;
 };
-type Level = "workspace" | "project" | "task";
-type Failure = { status: number; message: string };
+type Level = "workspace" | "project" | "task" | "milestone";
+
 const labels: Record<Level, string> = {
   workspace: "工作空间",
   project: "项目",
   task: "任务",
+  milestone: "里程碑",
 };
 const stages = ["待立项", "开发", "测试", "已完成"];
 const statuses = ["待开始", "进行中", "已完成"];
-
-async function request<T>(url: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(url, {
-    ...init,
-    headers: { "Content-Type": "application/json", ...init?.headers },
-    cache: "no-store",
-  });
-  if (!response.ok) {
-    const data: { error?: string } = await response.json().catch(() => ({}));
-    throw {
-      status: response.status,
-      message: data.error || `请求失败（${response.status}）`,
-    } satisfies Failure;
-  }
-  if (response.status === 204) return undefined as T;
-  const text = await response.text();
-  return text ? (JSON.parse(text) as T) : (undefined as T);
-}
-function errorText(error: unknown): string {
-  const failure = error as Failure;
-  if (failure.status === 403)
-    return `没有权限执行此操作。${failure.message || ""} 请联系管理员或返回上一级。`;
-  if (failure.status === 404)
-    return `记录不存在或已被删除。${failure.message || ""} 请返回列表刷新。`;
-  if (failure.status === 409)
-    return `数据已发生变化。${failure.message || ""} 请重新加载后再操作。`;
-  return failure.message || "网络请求失败，请检查连接后重试。";
-}
 
 export default function LiveWorkspace() {
   const [session, setSession] = useState<Session | null>(null);
@@ -67,9 +45,13 @@ export default function LiveWorkspace() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [orgId, setOrgId] = useState("");
-  const [workspace, setWorkspace] = useState<Row | null>(null);
+  const [workspace, setWorkspace] = useState<SpaceLink | null>(null);
   const [project, setProject] = useState<Row | null>(null);
   const [level, setLevel] = useState<Level>("workspace");
+  const [panel, setPanel] = useState<"members" | "plan" | "dashboard" | null>(
+    null,
+  );
+  const [dueOn, setDueOn] = useState("");
   const [items, setItems] = useState<Row[]>([]);
   const [detail, setDetail] = useState<Row | null>(null);
   const [form, setForm] = useState<"new" | "edit" | null>(null);
@@ -98,11 +80,19 @@ export default function LiveWorkspace() {
     level === "workspace"
       ? session?.organizations.find((org) => org.id === orgId)?.role === "admin"
       : workspace?.access === "admin" || workspace?.access === "editor";
-  const collection = orgId
-    ? `/api/orgs/${encodeURIComponent(orgId)}/workspaces${level !== "workspace" && workspace ? `/${encodeURIComponent(workspace.id)}/projects` : ""}${level === "task" && project ? `/${encodeURIComponent(project.id)}/tasks` : ""}`
-    : "";
+  const base = orgId ? `/api/orgs/${encodeURIComponent(orgId)}` : "";
+  const workspaceUrl = workspace ? `${base}/workspaces/${workspace.id}` : "";
+  const projectUrl = project ? `${workspaceUrl}/projects/${project.id}` : "";
+  const collection = !base
+    ? ""
+    : level === "workspace"
+      ? base + "/workspaces"
+      : level === "project"
+        ? workspaceUrl + "/projects"
+        : projectUrl + (level === "task" ? "/tasks" : "/milestones");
   const applySession = (result: Session) => {
     setSession(result);
+    setPanel(null);
     setOrgId(result.organizations[0]?.id ?? "");
     setWorkspace(null);
     setProject(null);
@@ -204,6 +194,7 @@ export default function LiveWorkspace() {
     }
   }
   function go(next: Level) {
+    setPanel(null);
     if (next === level) {
       reload();
       return;
@@ -218,6 +209,7 @@ export default function LiveWorkspace() {
     setLevel(next);
   }
   function selectOrg(id: string) {
+    setPanel(null);
     invalidate();
     resetView();
     setItems([]);
@@ -226,21 +218,29 @@ export default function LiveWorkspace() {
     setProject(null);
     setLevel("workspace");
   }
-  function enter(row: Row) {
-    if (level === "task") {
-      void openDetail(row);
-      return;
-    }
+  function openSpace(row: SpaceLink, destination: "project" | "plan") {
     invalidate();
     resetView();
     setItems([]);
+    setWorkspace(row);
+    setProject(null);
+    setLevel("project");
+    setPanel(destination === "plan" ? "plan" : null);
+    setRefresh((value) => value + 1);
+  }
+  function enter(row: Row, destination: "task" | "milestone" = "task") {
+    if (level === "task" || level === "milestone") {
+      void openDetail(row);
+      return;
+    }
     if (level === "workspace") {
-      setWorkspace(row);
-      setProject(null);
-      setLevel("project");
+      openSpace(row, "project");
     } else if (level === "project") {
+      invalidate();
+      resetView();
+      setItems([]);
       setProject(row);
-      setLevel("task");
+      setLevel(destination);
     }
   }
   async function openDetail(row: Row, edit = false) {
@@ -266,6 +266,7 @@ export default function LiveWorkspace() {
     setDetail(row);
     setName(row.name);
     setDescription(row.description);
+    setDueOn(row.dueOn ?? "");
     setStateValue(
       level === "project"
         ? (row.stage ?? stages[0])
@@ -280,6 +281,7 @@ export default function LiveWorkspace() {
     setDetail(null);
     setName("");
     setDescription("");
+    setDueOn("");
     setStateValue(level === "project" ? stages[0] : statuses[0]);
     setForm("new");
     setError("");
@@ -299,9 +301,10 @@ export default function LiveWorkspace() {
       description,
       ...(level === "project"
         ? { stage: stateValue }
-        : level === "task"
+        : level === "task" || level === "milestone"
           ? { status: stateValue }
           : {}),
+      ...(level === "milestone" ? { dueOn } : {}),
       ...(form === "edit" && detail ? { version: detail.version } : {}),
     };
     try {
@@ -420,25 +423,55 @@ export default function LiveWorkspace() {
         <p className="live-nav-label">工作空间</p>
         <nav aria-label="层级导航">
           <button
-            className={level === "workspace" ? "active" : ""}
+            className={panel === "dashboard" ? "active" : ""}
+            disabled={!orgId}
+            onClick={() => setPanel("dashboard")}
+          >
+            驾驶舱
+          </button>
+          <button
+            className={!panel && level === "workspace" ? "active" : ""}
             onClick={() => go("workspace")}
           >
             工作空间
           </button>
           <button
-            className={level === "project" ? "active" : ""}
+            className={!panel && level === "project" ? "active" : ""}
             disabled={!workspace}
             onClick={() => go("project")}
           >
             项目
           </button>
           <button
-            className={level === "task" ? "active" : ""}
+            className={!panel && level === "task" ? "active" : ""}
             disabled={!project}
             onClick={() => go("task")}
           >
             任务
           </button>
+          <button
+            className={!panel && level === "milestone" ? "active" : ""}
+            disabled={!project}
+            onClick={() => go("milestone")}
+          >
+            里程碑
+          </button>
+          <button
+            className={panel === "plan" ? "active" : ""}
+            disabled={!workspace}
+            onClick={() => setPanel("plan")}
+          >
+            周计划
+          </button>
+          {session.organizations.find((org) => org.id === orgId)?.role ===
+            "admin" && (
+            <button
+              className={panel === "members" ? "active" : ""}
+              onClick={() => setPanel("members")}
+            >
+              成员管理
+            </button>
+          )}
         </nav>
         <div className="live-sidebar-foot">
           <a href="/demo">查看示例工作台 →</a>
@@ -461,274 +494,341 @@ export default function LiveWorkspace() {
           </button>
         </header>
         <div className="live-content">
-          <div className="live-heading">
-            <div>
-              <p className="live-eyebrow">工作空间 / {labels[level]}</p>
-              <h1>{labels[level]}</h1>
-              <p className="live-muted">
-                {level === "workspace"
-                  ? "管理组织中的工作空间"
-                  : level === "project"
-                    ? `管理 ${workspace?.name} 的项目`
-                    : `管理 ${project?.name} 的任务`}
-              </p>
-            </div>
-            <div className="live-actions">
-              {level !== "workspace" && (
-                <button
-                  className="live-button"
-                  onClick={() => go(level === "task" ? "project" : "workspace")}
-                >
-                  返回上一级
-                </button>
-              )}
-              {orgId && canWrite && (
-                <button className="live-button live-primary" onClick={startNew}>
-                  新建{labels[level]}
-                </button>
-              )}
-            </div>
-          </div>
-          {notice && (
-            <div className="live-notice" role="status">
-              {notice}
-            </div>
-          )}
-          {error && (
-            <div className="live-error" role="alert">
-              {error}{" "}
-              <button className="live-link" onClick={reload}>
-                重新加载
-              </button>
-            </div>
-          )}
-          {!orgId ? (
-            <section className="live-panel">
-              <h2>暂无可用组织</h2>
-              <p>请联系管理员分配组织权限。</p>
-            </section>
+          {panel === "members" ? (
+            <Members key={base} base={base} />
+          ) : panel === "dashboard" ? (
+            <Dashboard key={base} base={base} openSpace={openSpace} />
+          ) : panel === "plan" && workspace ? (
+            <WeeklyPlan
+              key={workspaceUrl}
+              workspaceUrl={workspaceUrl}
+              name={workspace.name}
+            />
           ) : (
-            <div className="live-grid">
-              <section className="live-panel">
-                <div className="live-panel-head">
-                  <h2>{labels[level]}列表</h2>
-                  <span className="live-muted">{items.length} 项</span>
-                </div>
-                {loading ? (
-                  <p role="status">正在加载…</p>
-                ) : items.length === 0 ? (
+            <>
+              <div className="live-heading">
+                <div>
+                  <p className="live-eyebrow">工作空间 / {labels[level]}</p>
+                  <h1>{labels[level]}</h1>
                   <p className="live-muted">
-                    暂无{labels[level]}
-                    {canWrite
-                      ? "，可使用右上角新建。"
-                      : "，请联系有权限的成员创建。"}
+                    {level === "workspace"
+                      ? "管理组织中的工作空间"
+                      : level === "project"
+                        ? `管理 ${workspace?.name} 的项目`
+                        : `管理 ${project?.name} 的${labels[level]}`}
                   </p>
-                ) : (
-                  <div className="live-table-wrap">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>名称</th>
-                          <th>描述</th>
-                          <th>
-                            {level === "workspace"
-                              ? "权限"
-                              : level === "project"
-                                ? "阶段"
-                                : "状态"}
-                          </th>
-                          <th>操作</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {items.map((row) => (
-                          <tr key={row.id}>
-                            <td>
-                              <button
-                                className="live-link"
-                                onClick={() => void openDetail(row)}
-                              >
-                                {row.name}
-                              </button>
-                            </td>
-                            <td>{row.description || "—"}</td>
-                            <td>
-                              <span className="live-badge">
-                                {row.access ?? row.stage ?? row.status ?? "—"}
-                              </span>
-                            </td>
-                            <td>
-                              <div className="live-actions">
-                                <button
-                                  className="live-link"
-                                  onClick={() => enter(row)}
-                                >
-                                  {level === "task" ? "详情" : "进入"}
-                                </button>
-                                {canWrite && (
-                                  <>
+                </div>
+                <div className="live-actions">
+                  {level !== "workspace" && (
+                    <button
+                      className="live-button"
+                      onClick={() =>
+                        go(
+                          level === "task" || level === "milestone"
+                            ? "project"
+                            : "workspace",
+                        )
+                      }
+                    >
+                      返回上一级
+                    </button>
+                  )}
+                  {orgId && canWrite && (
+                    <button
+                      className="live-button live-primary"
+                      onClick={startNew}
+                    >
+                      新建{labels[level]}
+                    </button>
+                  )}
+                </div>
+              </div>
+              {notice && (
+                <div className="live-notice" role="status">
+                  {notice}
+                </div>
+              )}
+              {error && (
+                <div className="live-error" role="alert">
+                  {error}{" "}
+                  <button className="live-link" onClick={reload}>
+                    重新加载
+                  </button>
+                </div>
+              )}
+              {!orgId ? (
+                <section className="live-panel">
+                  <h2>暂无可用组织</h2>
+                  <p>请联系管理员分配组织权限。</p>
+                </section>
+              ) : (
+                <div className="live-grid">
+                  <section className="live-panel">
+                    <div className="live-panel-head">
+                      <h2>{labels[level]}列表</h2>
+                      <span className="live-muted">{items.length} 项</span>
+                    </div>
+                    {loading ? (
+                      <p role="status">正在加载…</p>
+                    ) : items.length === 0 ? (
+                      <p className="live-muted">
+                        暂无{labels[level]}
+                        {canWrite
+                          ? "，可使用右上角新建。"
+                          : "，请联系有权限的成员创建。"}
+                      </p>
+                    ) : (
+                      <div className="live-table-wrap">
+                        <table>
+                          <thead>
+                            <tr>
+                              <th>名称</th>
+                              <th>描述</th>
+                              <th>
+                                {level === "workspace"
+                                  ? "权限"
+                                  : level === "project"
+                                    ? "阶段"
+                                    : "状态"}
+                              </th>
+                              {level === "milestone" && <th>到期日期</th>}
+                              <th>操作</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {items.map((row) => (
+                              <tr key={row.id}>
+                                <td>
+                                  <button
+                                    className="live-link"
+                                    onClick={() => void openDetail(row)}
+                                  >
+                                    {row.name}
+                                  </button>
+                                </td>
+                                <td>{row.description || "—"}</td>
+                                <td>
+                                  <span className="live-badge">
+                                    {row.access ??
+                                      row.stage ??
+                                      row.status ??
+                                      "—"}
+                                  </span>
+                                </td>
+                                {level === "milestone" && <td>{row.dueOn}</td>}
+                                <td>
+                                  <div className="live-actions">
                                     <button
                                       className="live-link"
-                                      onClick={() => void openDetail(row, true)}
+                                      onClick={() => enter(row)}
                                     >
-                                      编辑
+                                      {level === "task" || level === "milestone"
+                                        ? "详情"
+                                        : "进入"}
                                     </button>
-                                    <button
-                                      className="live-link live-danger"
-                                      onClick={() => {
-                                        invalidate();
-                                        setLoading(false);
-                                        setDeleting(row);
-                                        setError("");
-                                      }}
-                                    >
-                                      删除
-                                    </button>
-                                  </>
-                                )}
-                              </div>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </section>
-              {(form || detail) && (
-                <section className="live-panel live-detail">
-                  <div className="live-panel-head">
-                    <h2>
-                      {form === "new"
-                        ? `新建${labels[level]}`
-                        : form === "edit"
-                          ? `编辑${labels[level]}`
-                          : `${labels[level]}详情`}
-                    </h2>
-                    <button
-                      className="live-link"
-                      onClick={() => {
-                        invalidate();
-                        setLoading(false);
-                        setDetail(null);
-                        setForm(null);
-                      }}
-                    >
-                      关闭
-                    </button>
-                  </div>
-                  {form ? (
-                    <form className="live-form" onSubmit={save}>
-                      <label htmlFor="live-name">名称</label>
-                      <input
-                        id="live-name"
-                        value={name}
-                        onChange={(e) => setName(e.target.value)}
-                        required
-                        maxLength={160}
-                      />
-                      <label htmlFor="live-description">描述</label>
-                      <textarea
-                        id="live-description"
-                        value={description}
-                        onChange={(e) => setDescription(e.target.value)}
-                        maxLength={10000}
-                      />
-                      {level !== "workspace" && (
-                        <>
-                          <label htmlFor="live-state">
-                            {level === "project" ? "阶段" : "状态"}
-                          </label>
-                          <select
-                            id="live-state"
-                            value={stateValue}
-                            onChange={(e) => setStateValue(e.target.value)}
-                          >
-                            {(level === "project" ? stages : statuses).map(
-                              (value) => (
-                                <option key={value}>{value}</option>
-                              ),
-                            )}
-                          </select>
-                        </>
-                      )}
-                      <div className="live-actions">
+                                    {level === "project" && (
+                                      <button
+                                        className="live-link"
+                                        onClick={() => enter(row, "milestone")}
+                                      >
+                                        里程碑
+                                      </button>
+                                    )}
+                                    {level === "workspace" && (
+                                      <button
+                                        className="live-link"
+                                        onClick={() => openSpace(row, "plan")}
+                                      >
+                                        周计划
+                                      </button>
+                                    )}
+                                    {canWrite && (
+                                      <>
+                                        <button
+                                          className="live-link"
+                                          onClick={() =>
+                                            void openDetail(row, true)
+                                          }
+                                        >
+                                          编辑
+                                        </button>
+                                        <button
+                                          className="live-link live-danger"
+                                          onClick={() => {
+                                            invalidate();
+                                            setLoading(false);
+                                            setDeleting(row);
+                                            setError("");
+                                          }}
+                                        >
+                                          删除
+                                        </button>
+                                      </>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </section>
+                  {(form || detail) && (
+                    <section className="live-panel live-detail">
+                      <div className="live-panel-head">
+                        <h2>
+                          {form === "new"
+                            ? `新建${labels[level]}`
+                            : form === "edit"
+                              ? `编辑${labels[level]}`
+                              : `${labels[level]}详情`}
+                        </h2>
                         <button
-                          className="live-button live-primary"
-                          disabled={busy}
-                        >
-                          保存
-                        </button>
-                        <button
-                          className="live-button"
-                          type="button"
+                          className="live-link"
                           onClick={() => {
                             invalidate();
+                            setLoading(false);
+                            setDetail(null);
                             setForm(null);
                           }}
                         >
-                          取消
+                          关闭
                         </button>
                       </div>
-                    </form>
-                  ) : (
-                    detail && (
-                      <>
-                        <h3>{detail.name}</h3>
-                        <p>{detail.description || "暂无描述"}</p>
-                        <p className="live-muted">
-                          {detail.access ?? detail.stage ?? detail.status ?? ""}
-                        </p>
-                        {canWrite && (
+                      {form ? (
+                        <form className="live-form" onSubmit={save}>
+                          <label htmlFor="live-name">名称</label>
+                          <input
+                            id="live-name"
+                            value={name}
+                            onChange={(e) => setName(e.target.value)}
+                            required
+                            maxLength={160}
+                          />
+                          <label htmlFor="live-description">描述</label>
+                          <textarea
+                            id="live-description"
+                            value={description}
+                            onChange={(e) => setDescription(e.target.value)}
+                            maxLength={10000}
+                          />
+                          {level !== "workspace" && (
+                            <>
+                              <label htmlFor="live-state">
+                                {level === "project" ? "阶段" : "状态"}
+                              </label>
+                              <select
+                                id="live-state"
+                                value={stateValue}
+                                onChange={(e) => setStateValue(e.target.value)}
+                              >
+                                {(level === "project" ? stages : statuses).map(
+                                  (value) => (
+                                    <option key={value}>{value}</option>
+                                  ),
+                                )}
+                              </select>
+                            </>
+                          )}
+                          {level === "milestone" && (
+                            <label>
+                              到期日期
+                              <input
+                                type="date"
+                                min="0001-01-01"
+                                max="9999-12-31"
+                                value={dueOn}
+                                required
+                                onChange={(event) =>
+                                  setDueOn(event.target.value)
+                                }
+                              />
+                            </label>
+                          )}
                           <div className="live-actions">
                             <button
-                              className="live-button"
-                              onClick={() => startEdit(detail)}
+                              className="live-button live-primary"
+                              disabled={busy}
                             >
-                              编辑
+                              保存
                             </button>
                             <button
                               className="live-button"
-                              onClick={() => setDeleting(detail)}
+                              type="button"
+                              onClick={() => {
+                                invalidate();
+                                setForm(null);
+                              }}
                             >
-                              删除
+                              取消
                             </button>
                           </div>
-                        )}
-                      </>
-                    )
+                        </form>
+                      ) : (
+                        detail && (
+                          <>
+                            <h3>{detail.name}</h3>
+                            <p>{detail.description || "暂无描述"}</p>
+                            <p className="live-muted">
+                              {detail.access ??
+                                detail.stage ??
+                                detail.status ??
+                                ""}
+                              {detail.dueOn && ` · 到期 ${detail.dueOn}`}
+                            </p>
+                            {canWrite && (
+                              <div className="live-actions">
+                                <button
+                                  className="live-button"
+                                  onClick={() => startEdit(detail)}
+                                >
+                                  编辑
+                                </button>
+                                <button
+                                  className="live-button"
+                                  onClick={() => setDeleting(detail)}
+                                >
+                                  删除
+                                </button>
+                              </div>
+                            )}
+                          </>
+                        )
+                      )}
+                    </section>
                   )}
-                </section>
-              )}
-            </div>
-          )}
-          {deleting && (
-            <div className="live-overlay">
-              <section
-                className="live-dialog"
-                role="dialog"
-                aria-modal="true"
-                aria-labelledby="delete-title"
-              >
-                <h2 id="delete-title">确认删除{labels[level]}？</h2>
-                <p>将删除“{deleting.name}”。请确认后继续。</p>
-                <div className="live-actions">
-                  <button
-                    className="live-button"
-                    onClick={() => setDeleting(null)}
-                  >
-                    取消
-                  </button>
-                  <button
-                    className="live-button live-delete"
-                    disabled={busy}
-                    onClick={remove}
-                  >
-                    确认删除
-                  </button>
                 </div>
-              </section>
-            </div>
+              )}
+              {deleting && (
+                <div className="live-overlay">
+                  <section
+                    className="live-dialog"
+                    role="dialog"
+                    aria-modal="true"
+                    aria-labelledby="delete-title"
+                  >
+                    <h2 id="delete-title">确认删除{labels[level]}？</h2>
+                    <p>将删除“{deleting.name}”。请确认后继续。</p>
+                    <div className="live-actions">
+                      <button
+                        className="live-button"
+                        onClick={() => setDeleting(null)}
+                      >
+                        取消
+                      </button>
+                      <button
+                        className="live-button live-delete"
+                        disabled={busy}
+                        onClick={remove}
+                      >
+                        确认删除
+                      </button>
+                    </div>
+                  </section>
+                </div>
+              )}
+            </>
           )}
         </div>
       </main>

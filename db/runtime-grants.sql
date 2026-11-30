@@ -1,0 +1,9 @@
+-- Run as the migration owner in the application database after creating the deptflow_app LOGIN role.
+GRANT USAGE ON SCHEMA public TO deptflow_app;
+GRANT SELECT ON organizations, app_users, org_members, workspace_members TO deptflow_app;
+GRANT UPDATE (id), INSERT (id, email, name, password_hash) ON app_users TO deptflow_app;
+GRANT UPDATE (user_id), INSERT (organization_id, user_id), DELETE ON org_members TO deptflow_app;
+GRANT UPDATE (user_id, role), INSERT, DELETE ON workspace_members TO deptflow_app;
+GRANT SELECT, INSERT, UPDATE ON workspaces, projects, tasks, milestones, weekly_plan_items,
+  auth_sessions, auth_login_limits TO deptflow_app;
+GRANT INSERT ON work_audit, member_audit TO deptflow_app;

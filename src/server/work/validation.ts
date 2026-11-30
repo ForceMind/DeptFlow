@@ -9,7 +9,10 @@ const name = z
   .min(1, "名称不能为空")
   .max(160, "名称最多 160 字");
 const description = z.string().trim().max(10000, "描述最多 10000 字");
-const version = z.number().int().positive().max(2147483647);
+export const version = z.number().int().positive().max(2147483647);
+export const date = z.iso
+  .date()
+  .refine((value) => value.slice(0, 4) !== "0000", "日期超出范围");
 const createBase = { name, description: description.default("") };
 const patchBase = { name, description, version };
 export const createSchemas = {
@@ -20,6 +23,13 @@ export const createSchemas = {
   task: z
     .object({ ...createBase, status: z.enum(taskStatuses).default("待开始") })
     .strict(),
+  milestone: z
+    .object({
+      ...createBase,
+      dueOn: date,
+      status: z.enum(taskStatuses).default("待开始"),
+    })
+    .strict(),
 };
 export const patchSchemas = {
   workspace: z.object(patchBase).strict(),
@@ -28,6 +38,9 @@ export const patchSchemas = {
     .strict(),
   task: z
     .object({ ...patchBase, status: z.enum(taskStatuses).optional() })
+    .strict(),
+  milestone: z
+    .object({ ...patchBase, dueOn: date, status: z.enum(taskStatuses) })
     .strict(),
 };
 export const deleteSchema = z.object({ version }).strict();
@@ -38,6 +51,7 @@ export interface WorkInput {
   version?: number;
   stage?: (typeof projectStages)[number];
   status?: (typeof taskStatuses)[number];
+  dueOn?: string;
 }
 export function parseInput(
   entity: Entity,
@@ -73,14 +87,16 @@ export function parseWorkPath(segments: string[]): WorkPath {
     throw new HttpError(404, "未找到资源");
   if (segments.length >= 3 && segments[2] !== "projects")
     throw new HttpError(404, "未找到资源");
-  if (segments.length >= 5 && segments[4] !== "tasks")
+  if (segments.length >= 5 && !["tasks", "milestones"].includes(segments[4]))
     throw new HttpError(404, "未找到资源");
   for (const index of [1, 3, 5])
     if (segments[index] !== undefined && !validId(segments[index]))
       throw new HttpError(404, "未找到资源");
   const entity =
     segments.length >= 5
-      ? "task"
+      ? segments[4] === "milestones"
+        ? "milestone"
+        : "task"
       : segments.length >= 3
         ? "project"
         : "workspace";

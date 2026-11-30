@@ -46,8 +46,9 @@ jobs:
           docker exec "$PG_CONTAINER" pg_dump -U postgres -Fc -f /tmp/deptflow.dump deptflow_ci
           docker exec "$PG_CONTAINER" createdb -U postgres deptflow_restored
           docker exec "$PG_CONTAINER" pg_restore --exit-on-error -U postgres -d deptflow_restored /tmp/deptflow.dump
-          query="SELECT (SELECT count(*) FROM tasks), (SELECT count(*) FROM work_audit), (SELECT string_agg(id::text, ',' ORDER BY id) FROM work_audit)"
+          query="SELECT (SELECT count(*) FROM tasks), (SELECT count(*) FROM work_audit), (SELECT string_agg(id::text, ',' ORDER BY id) FROM work_audit), (SELECT string_agg(id::text, ',' ORDER BY id) FROM milestones), (SELECT string_agg(id::text, ',' ORDER BY id) FROM weekly_plan_items), (SELECT string_agg(id::text, ',' ORDER BY id) FROM member_audit)"
           original=$(docker exec "$PG_CONTAINER" psql -XAt -U postgres -d deptflow_ci -c "$query")
           restored=$(docker exec "$PG_CONTAINER" psql -XAt -U postgres -d deptflow_restored -c "$query")
           test "$(docker exec "$PG_CONTAINER" psql -XAt -U postgres -d deptflow_ci -c 'SELECT count(*) FROM work_audit')" -gt 0
+          test "$(docker exec "$PG_CONTAINER" psql -XAt -U postgres -d deptflow_restored -c 'SELECT (EXISTS (SELECT 1 FROM milestones) AND EXISTS (SELECT 1 FROM weekly_plan_items) AND EXISTS (SELECT 1 FROM member_audit))')" = t
           test "$restored" = "$original"

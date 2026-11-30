@@ -7,6 +7,9 @@ import {
   readJson,
 } from "../../../../../server/http";
 import { executeWork } from "../../../../../server/work/service";
+import { members } from "../../../../../server/work/members";
+import { plans } from "../../../../../server/work/plans";
+import { dashboard } from "../../../../../server/work/dashboard";
 import {
   parseInput,
   parseWorkPath,
@@ -22,6 +25,21 @@ async function handle(request: Request, context: Context): Promise<Response> {
     const user = await requireUser(request);
     const { orgId, resource } = await context.params;
     if (!validId(orgId)) throw new HttpError(404, "未找到资源");
+    if (resource[0] === "members")
+      return json(
+        await members(request, user.id, orgId, resource),
+        request.method === "POST" ? 201 : 200,
+      );
+    if (resource[0] === "dashboard" && resource.length === 1) {
+      if (request.method !== "GET")
+        throw new HttpError(405, "此资源不支持该操作");
+      return json(await dashboard(user.id, orgId));
+    }
+    if (resource[0] === "workspaces" && resource[2] === "plans")
+      return json(
+        await plans(request, user.id, orgId, resource),
+        request.method === "POST" ? 201 : 200,
+      );
     const path = parseWorkPath(resource);
     if (
       path.collection

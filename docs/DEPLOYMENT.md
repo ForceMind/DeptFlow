@@ -2,20 +2,11 @@
 
 ## 当前可执行范围
 
-M1 首页使用 Next.js 服务与 PostgreSQL 17，M0 示例位于 `/demo`。启动与账号命令见 [README](../README.md)。迁移连接须能在目标库中建表、索引及函数；账号维护 CLI 使用有权管理账号和成员关系的受控连接。Web 进程只使用运行角色。以迁移所有者连接专用数据库，可为已经创建的专用角色授予下列权限。
+M1 首页使用 Next.js 服务与 PostgreSQL 17，M0 示例位于 `/demo`。启动与账号命令见 [README](../README.md)。迁移连接须能在目标库中建表、索引及函数；账号维护 CLI 使用有权管理账号和成员关系的受控连接。Web 进程只使用运行角色。升级前备份。现有 0.2.0 库运行 `npm run db:migrate` 后，以迁移所有者在专用数据库执行 [db/runtime-grants.sql](../db/runtime-grants.sql)，为既有 `deptflow_app` 运行角色补齐授权，再启动 0.3.0。初次部署也在迁移后执行同一授权文件。
 
-```sql
-GRANT USAGE ON SCHEMA public TO deptflow_app;
-GRANT SELECT ON organizations, app_users, org_members, workspace_members TO deptflow_app;
-GRANT UPDATE (id) ON app_users TO deptflow_app;
-GRANT UPDATE (user_id) ON org_members, workspace_members TO deptflow_app;
-GRANT SELECT, INSERT, UPDATE ON workspaces, projects, tasks, auth_sessions, auth_login_limits TO deptflow_app;
-GRANT INSERT ON work_audit TO deptflow_app;
-```
+运行角色没有建库、建表和修改密码哈希权限。身份写入使用列级授权，Web 插入组织成员时由数据库默认赋予普通成员角色。账号重置及已有全局账号加入其他组织仍由受控 CLI 处理。
 
-上述列级 UPDATE 权限用于 PostgreSQL 行锁。运行角色使用普通 LOGIN，表和数据库由独立角色拥有。Web 账号无需建库、建表或成员维护权限。
-
-CI 配置见 [GitHub Actions](../.github/workflows/m0.yml)。CI 仅使用一次性测试账号和数据库；浏览器测试后使用 `pg_dump -Fc` 备份，使用 `pg_restore --exit-on-error` 恢复到另一空库，比对任务数量、非空审计及审计 ID。正式环境的加密备份、责任人和轮转安排须在启用部门数据前落实。
+CI 配置见 [GitHub Actions](../.github/workflows/m0.yml)。CI 仅使用一次性测试账号和数据库；浏览器测试后使用 `pg_dump -Fc` 备份，使用 `pg_restore --exit-on-error` 恢复到另一空库，比对任务数量、里程碑和周计划条目标识，以及两类审计记录的标识。正式环境的加密备份、责任人和轮转安排须在启用部门数据前落实。
 
 | 阶段 | 目标 | 本文不宣称完成的能力 |
 | --- | --- | --- |

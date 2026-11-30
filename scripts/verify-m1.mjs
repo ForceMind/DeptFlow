@@ -1,6 +1,7 @@
 // Exercise the real HTTP handlers against a freshly-created, disposable PostgreSQL database.
 import assert from "node:assert/strict";
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import net from "node:net";
@@ -13,6 +14,7 @@ if (!adminUrl)
     "设置 M1_TEST_ADMIN_URL 指向允许创建临时验证库的 PostgreSQL 实例。",
   );
 const name = "deptflow_verify_" + randomBytes(10).toString("hex");
+const role = name + "_app";
 const dbUrl = new URL(adminUrl);
 dbUrl.pathname = "/" + name;
 const admin = new pg.Client({ connectionString: adminUrl });
@@ -31,7 +33,8 @@ const env = {
   NEXT_TELEMETRY_DISABLED: "1",
 };
 let server,
-  created = false;
+  created = false,
+  createdRole = false;
 function script(file, args = [], extra = {}) {
   const result = spawnSync(process.execPath, [file, ...args], {
     env: { ...env, ...extra },
@@ -74,6 +77,7 @@ function account(operation, args, password) {
   return JSON.parse(
     script("scripts/account.mjs", [operation, ...args], {
       ACCOUNT_PASSWORD: password,
+      DATABASE_URL: dbUrl.href,
     }),
   );
 }
@@ -132,8 +136,28 @@ await admin.connect();
 try {
   await admin.query("CREATE DATABASE " + name);
   created = true;
-  script("scripts/migrate.mjs");
-  script("scripts/migrate.mjs");
+  const owner = new pg.Client({ connectionString: dbUrl.href });
+  await owner.connect();
+  try {
+    await owner.query(
+      "CREATE TABLE schema_migrations (name text PRIMARY KEY, checksum text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now())",
+    );
+    for (const file of ["001-identity.sql", "002-work.sql"]) {
+      const sql = (
+        await readFile(
+          new URL("../db/migrations/" + file, import.meta.url),
+          "utf8",
+        )
+      ).replaceAll("\r\n", "\n");
+      await owner.query(sql);
+      await owner.query(
+        "INSERT INTO schema_migrations(name,checksum) VALUES($1,$2)",
+        [file, createHash("sha256").update(sql).digest("hex")],
+      );
+    }
+  } finally {
+    await owner.end();
+  }
   const oa = account(
     "bootstrap",
     ["--email", a.email, "--name", "负责人甲", "--organization", "验证组织甲"],
@@ -144,6 +168,26 @@ try {
     ["--email", b.email, "--name", "负责人乙", "--organization", "验证组织乙"],
     b.password,
   ).organizationId;
+  script("scripts/migrate.mjs");
+  script("scripts/migrate.mjs");
+  const runtimePassword = randomBytes(24).toString("hex");
+  await admin.query(`CREATE ROLE ${role} LOGIN PASSWORD '${runtimePassword}'`);
+  createdRole = true;
+  const privileges = new pg.Client({ connectionString: dbUrl.href });
+  await privileges.connect();
+  try {
+    const grants = await readFile(
+      new URL("../db/runtime-grants.sql", import.meta.url),
+      "utf8",
+    );
+    await privileges.query(grants.replaceAll("deptflow_app", role));
+  } finally {
+    await privileges.end();
+  }
+  const runtime = new URL(dbUrl);
+  runtime.username = role;
+  runtime.password = runtimePassword;
+  env.DATABASE_URL = runtime.href;
   await start();
   assert.equal((await login(a)).organizations[0].id, oa);
   assert.equal((await login(b)).organizations[0].id, ob);
@@ -263,6 +307,281 @@ try {
     403,
   );
   assert.equal((await object(editor, "GET", tp)).id, t.id);
+  const roster = "/api/orgs/" + oa + "/members";
+  await request(viewer, "GET", roster, undefined, 403);
+  await request(editor, "GET", roster, undefined, 403);
+  await request(b, "GET", roster, undefined, 404);
+  const staff = actor("staff@example.test");
+  const createdStaff = await object(
+    a,
+    "POST",
+    roster,
+    {
+      email: staff.email,
+      name: "授权验证成员",
+      password: staff.password,
+    },
+    201,
+  );
+  const accountPath = roster + "/" + createdStaff.id;
+  const grant = (role, previousRole) => ({
+    workspaceId: w.id,
+    role,
+    previousRole,
+  });
+  await request(
+    a,
+    "POST",
+    roster,
+    {
+      email: b.email,
+      name: "同邮箱",
+      password: staff.password,
+    },
+    409,
+  );
+  await request(
+    a,
+    "DELETE",
+    roster + "/" + (await object(a, "GET", "/api/session")).user.id,
+    undefined,
+    403,
+  );
+  await login(staff);
+  await request(staff, "GET", wp, undefined, 404);
+  await request(
+    a,
+    "PATCH",
+    accountPath,
+    { ...grant("editor", null), workspaceId: w2.id },
+    404,
+  );
+  await request(a, "PATCH", accountPath, grant("viewer", null), 200);
+  await request(staff, "GET", pp, undefined, 200);
+  await request(staff, "POST", tasks, { name: "只读拒绝" }, 403);
+  await request(a, "PATCH", accountPath, grant("editor", null), 409);
+  await request(a, "PATCH", accountPath, grant("editor", "viewer"), 200);
+  const milestones = pp + "/milestones";
+  const ms = await object(
+    staff,
+    "POST",
+    milestones,
+    { name: "准入验收", dueOn: "2028-02-29" },
+    201,
+  );
+  assert.equal(ms.dueOn, "2028-02-29");
+  const mp = milestones + "/" + ms.id;
+  assert.equal((await object(viewer, "GET", milestones)).items[0].id, ms.id);
+  await request(b, "GET", mp, undefined, 404);
+  await request(viewer, "DELETE", mp, { version: ms.version }, 403);
+  await request(
+    a,
+    "POST",
+    milestones,
+    { name: "无效日期", dueOn: "2026-02-29" },
+    400,
+  );
+  const mEdit = await object(editor, "PATCH", mp, {
+    name: ms.name,
+    description: "",
+    dueOn: ms.dueOn,
+    status: "已完成",
+    version: ms.version,
+  });
+  await request(a, "DELETE", mp, { version: ms.version }, 409);
+  const [revoked, racingWrite] = await Promise.all([
+    request(a, "PATCH", accountPath, grant(null, "editor"), 200),
+    request(
+      staff,
+      "POST",
+      milestones,
+      { name: "撤权并发", dueOn: "2028-02-29" },
+      [201, 404],
+    ),
+  ]);
+  assert.equal(revoked.body.role, null);
+  await request(staff, "GET", milestones, undefined, 404);
+  await request(
+    staff,
+    "POST",
+    milestones,
+    { name: "撤权后禁止", dueOn: "2028-02-29" },
+    404,
+  );
+  if (racingWrite.response.status === 201)
+    await request(
+      a,
+      "DELETE",
+      milestones + "/" + racingWrite.body.id,
+      { version: racingWrite.body.version },
+      200,
+    );
+  await request(a, "DELETE", accountPath, undefined, 200);
+  assert.equal(
+    (await object(staff, "GET", "/api/session")).organizations.length,
+    0,
+  );
+  assert.ok(
+    !(await object(a, "GET", roster)).items.some(
+      (item) => item.id === createdStaff.id,
+    ),
+  );
+  await request(a, "DELETE", mp, { version: mEdit.version }, 200);
+  console.log("PASS Web 成员管理、授权撤销、他组织邮箱与项目里程碑");
+  const dash = "/api/orgs/" + oa + "/dashboard";
+  const current = await object(a, "GET", dash);
+  const weekSuffix = "?week=" + current.weekStart;
+  const plans = wp + "/plans";
+  const planInput = {
+    taskId: t.id,
+    plannedOn: current.weekStart,
+    expectedDelivery: "验收计划初稿",
+  };
+  await request(viewer, "POST", plans + weekSuffix, planInput, 403);
+  await request(otherMember, "GET", plans + weekSuffix, undefined, 404);
+  await request(b, "GET", dash, undefined, 404);
+  await request(b, "POST", otherWs + "/plans" + weekSuffix, planInput, 404);
+  await request(a, "GET", plans + "?week=2028-02-29", undefined, 400);
+  await request(
+    editor,
+    "POST",
+    plans + weekSuffix,
+    { ...planInput, plannedOn: "2020-02-29" },
+    400,
+  );
+  const plan = await object(editor, "POST", plans + weekSuffix, planInput, 201);
+  await request(editor, "POST", plans + weekSuffix, planInput, 409);
+  const planPath = plans + "/" + plan.id + weekSuffix;
+  const planUpdate = await object(editor, "PATCH", planPath, {
+    plannedOn: plan.plannedOn,
+    expectedDelivery: "验收计划已更新",
+    version: plan.version,
+  });
+  assert.equal(
+    (await object(viewer, "GET", plans + weekSuffix)).items[0].expectedDelivery,
+    "验收计划已更新",
+  );
+  assert.deepEqual(
+    (await object(viewer, "GET", plans + weekSuffix)).candidates,
+    [],
+  );
+  await request(a, "DELETE", planPath, { version: plan.version }, 409);
+  await request(
+    viewer,
+    "DELETE",
+    planPath,
+    { version: planUpdate.version },
+    403,
+  );
+  await request(
+    editor,
+    "DELETE",
+    tp,
+    { version: (await object(a, "GET", tp)).version },
+    409,
+  );
+  const candidate = await object(
+    a,
+    "POST",
+    tasks,
+    { name: "计划与任务删除并发" },
+    201,
+  );
+  const candidatePath = tasks + "/" + candidate.id;
+  const [removedTask, referencedTask] = await Promise.all([
+    request(
+      a,
+      "DELETE",
+      candidatePath,
+      { version: candidate.version },
+      [200, 409],
+    ),
+    request(
+      editor,
+      "POST",
+      plans + weekSuffix,
+      { ...planInput, taskId: candidate.id },
+      [201, 404],
+    ),
+  ]);
+  if (removedTask.response.status === 200) {
+    assert.equal(referencedTask.response.status, 404);
+  } else {
+    assert.equal(referencedTask.response.status, 201);
+    await request(
+      editor,
+      "DELETE",
+      plans + "/" + referencedTask.body.id + weekSuffix,
+      { version: referencedTask.body.version },
+      200,
+    );
+    await request(
+      a,
+      "DELETE",
+      candidatePath,
+      { version: candidate.version },
+      200,
+    );
+  }
+
+  const hidden = await object(a, "POST", wa, { name: "仅管理员可见" }, 201);
+  const hiddenPath = wa + "/" + hidden.id;
+  const hiddenProject = await object(
+    a,
+    "POST",
+    hiddenPath + "/projects",
+    { name: "隐含计数" },
+    201,
+  );
+  await request(a, "POST", hiddenPath + "/plans" + weekSuffix, planInput, 404);
+  const late = await object(
+    editor,
+    "POST",
+    milestones,
+    { name: "测试逾期指标", dueOn: "2020-01-01" },
+    201,
+  );
+  const due = await object(
+    editor,
+    "POST",
+    milestones,
+    { name: "测试临期指标", dueOn: current.today },
+    201,
+  );
+  const visible = (await object(viewer, "GET", dash)).items;
+  assert.deepEqual(
+    visible.map(({ id }) => id),
+    [w.id],
+  );
+  assert.equal(visible[0].projects, 1);
+  assert.equal(visible[0].plannedTasks, 1);
+  assert.equal(visible[0].overdueMilestones, 1);
+  assert.equal(visible[0].dueMilestones, 1);
+  assert.equal((await object(a, "GET", dash)).items.length, 2);
+  assert.deepEqual((await object(otherMember, "GET", dash)).items, []);
+  assert.deepEqual(
+    (await object(b, "GET", "/api/orgs/" + ob + "/dashboard")).items.map(
+      ({ id }) => id,
+    ),
+    [w2.id],
+  );
+  for (const milestone of [late, due])
+    await request(
+      a,
+      "DELETE",
+      milestones + "/" + milestone.id,
+      { version: milestone.version },
+      200,
+    );
+  await request(
+    a,
+    "DELETE",
+    hiddenPath + "/projects/" + hiddenProject.id,
+    { version: hiddenProject.version },
+    200,
+  );
+  await request(a, "DELETE", hiddenPath, { version: hidden.version }, 200);
+  console.log("PASS 周计划引用、只读权限、工作空间与组织隔离，驾驶舱统计权限");
   await request(a, "GET", otherWs, undefined, 404);
   await request(
     b,
@@ -338,6 +657,27 @@ try {
   assert.equal((await object(a, "GET", wp)).name, "研发协作组");
   assert.equal((await object(a, "GET", pp)).stage, "测试");
   const persisted = await object(a, "GET", tp);
+  assert.equal(
+    (await object(viewer, "GET", plans + weekSuffix)).items[0].id,
+    plan.id,
+  );
+  assert.equal(
+    (await object(viewer, "GET", plans + weekSuffix)).items[0].status,
+    persisted.status,
+  );
+  const reopened = (await object(viewer, "GET", dash)).items[0];
+  if (reopened.plannedTasks)
+    assert.equal(
+      reopened.donePlannedTasks,
+      Number(persisted.status === "已完成"),
+    );
+  await request(
+    editor,
+    "DELETE",
+    planPath,
+    { version: planUpdate.version },
+    200,
+  );
   assert.match(persisted.name, /并发/);
   assert.equal(persisted.version, tedit.version + 1);
   const db = new pg.Client({ connectionString: dbUrl.href });
@@ -396,6 +736,7 @@ try {
   await stop();
   try {
     if (created) await admin.query("DROP DATABASE " + name + " WITH (FORCE)");
+    if (createdRole) await admin.query("DROP ROLE " + role);
   } finally {
     await admin.end();
   }

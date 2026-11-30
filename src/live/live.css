@@ -353,3 +353,21 @@
     grid-template-columns: 1fr;
   }
 }
+.live-section {
+  margin-bottom: 16px;
+}
+.live-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+  margin: 0 0 16px;
+}
+.live-metrics dt {
+  color: var(--l-muted);
+}
+.live-metrics dd {
+  color: var(--l-accent);
+  font-size: 1.7rem;
+  font-weight: 700;
+  margin: 0.35rem 0 0;
+}

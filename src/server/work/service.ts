@@ -15,6 +15,7 @@ interface Row {
   version: number;
   stage?: string;
   status?: string;
+  due_date?: string;
   created_at: Date;
   updated_at: Date;
   deleted_at: Date | null;
@@ -23,7 +24,9 @@ const tables = {
   workspace: "workspaces",
   project: "projects",
   task: "tasks",
+  milestone: "milestones",
 } as const;
+const milestoneDate = "to_char(due_on, 'YYYY-MM-DD') AS due_date";
 function visible(row: Row, access?: Access) {
   return {
     id: row.id,
@@ -35,6 +38,7 @@ function visible(row: Row, access?: Access) {
     ...(row.project_id ? { projectId: row.project_id } : {}),
     ...(row.stage ? { stage: row.stage } : {}),
     ...(row.status ? { status: row.status } : {}),
+    ...(row.due_date ? { dueOn: row.due_date } : {}),
     ...(access ? { access } : {}),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -51,7 +55,7 @@ function scope(
     values.push(path.workspaceId!);
     conditions.push(`workspace_id=$${values.length}`);
   }
-  if (path.entity === "task") {
+  if (path.entity === "task" || path.entity === "milestone") {
     values.push(path.projectId!);
     conditions.push(`project_id=$${values.length}`);
   }
@@ -61,7 +65,7 @@ function scope(
   }
   return { where: conditions.join(" AND "), values };
 }
-async function orgRole(
+export async function orgRole(
   db: PoolClient,
   organizationId: string,
   userId: string,
@@ -73,7 +77,7 @@ async function orgRole(
   if (!result.rows[0]) throw new HttpError(404, "未找到资源");
   return result.rows[0].role;
 }
-async function workspaceAccess(
+export async function workspaceAccess(
   db: PoolClient,
   organizationId: string,
   workspaceId: string,
@@ -111,6 +115,7 @@ async function audit(
     version: row.version,
     ...(row.stage ? { stage: row.stage } : {}),
     ...(row.status ? { status: row.status } : {}),
+    ...(row.due_date ? { dueOn: row.due_date } : {}),
     deletedAt: row.deleted_at,
   });
   await db.query(
@@ -192,7 +197,7 @@ export async function executeWork(
       write,
     );
     let parent: Row | undefined;
-    if (path.entity === "task")
+    if (path.entity === "task" || path.entity === "milestone")
       parent = await requireProject(
         db,
         organizationId,
@@ -202,6 +207,7 @@ export async function executeWork(
       );
     const filter = scope(path, organizationId, path.collection);
     const table = tables[path.entity]; // SQL 标识符只来自静态白名单。
+    const fields = path.entity === "milestone" ? `*,${milestoneDate}` : "*";
     let existing: Row | undefined;
     if (!path.collection) {
       if (path.entity === "workspace") existing = workspace.row;
@@ -215,7 +221,7 @@ export async function executeWork(
         );
       else {
         const result = await db.query<Row>(
-          `SELECT * FROM ${table} WHERE ${filter.where}${write ? " FOR UPDATE" : ""}`,
+          `SELECT ${fields} FROM ${table} WHERE ${filter.where}${write ? " FOR UPDATE" : ""}`,
           filter.values,
         );
         existing = result.rows[0];
@@ -229,7 +235,7 @@ export async function executeWork(
           path.entity === "workspace" ? workspace.access : undefined,
         );
       const result = await db.query<Row>(
-        `SELECT * FROM ${table} WHERE ${filter.where} ORDER BY created_at,id`,
+        `SELECT ${fields} FROM ${table} WHERE ${filter.where} ORDER BY ${path.entity === "milestone" ? "due_on" : "created_at"},id`,
         filter.values,
       );
       return { items: result.rows.map((row) => visible(row)) };
@@ -260,9 +266,13 @@ export async function executeWork(
       } else {
         columns.push("project_id", "status");
         values.push(parent!.id, input.status ?? "待开始");
+        if (path.entity === "milestone") {
+          columns.push("due_on");
+          values.push(input.dueOn);
+        }
       }
       const result = await db.query<Row>(
-        `INSERT INTO ${table} (${columns.join(",")}) VALUES (${values.map((_, i) => `$${i + 1}`).join(",")}) RETURNING *`,
+        `INSERT INTO ${table} (${columns.join(",")}) VALUES (${values.map((_, i) => `$${i + 1}`).join(",")}) RETURNING ${fields}`,
         values,
       );
       const row = result.rows[0];
@@ -281,12 +291,21 @@ export async function executeWork(
     if (existing.version !== input.version)
       throw new HttpError(409, "记录已被修改，请刷新并核对最新版本");
     if (method === "DELETE") {
-      if (path.entity !== "task") {
+      if (path.entity === "task") {
+        const references = await db.query(
+          "SELECT 1 FROM weekly_plan_items WHERE organization_id=$1 AND workspace_id=$2 AND task_id=$3 AND deleted_at IS NULL LIMIT 1",
+          [organizationId, workspace.row.id, existing.id],
+        );
+        if (references.rowCount)
+          throw new HttpError(409, "请先从周计划移除该任务");
+      }
+      if (path.entity === "workspace" || path.entity === "project") {
         const childTable = path.entity === "workspace" ? "projects" : "tasks";
         const childKey =
           path.entity === "workspace" ? "workspace_id" : "project_id";
         const children = await db.query(
-          `SELECT 1 FROM ${childTable} WHERE organization_id=$1 AND workspace_id=$2${childKey === "project_id" ? " AND project_id=$3" : ""} AND deleted_at IS NULL LIMIT 1`,
+          `SELECT 1 FROM ${childTable} WHERE organization_id=$1 AND workspace_id=$2${childKey === "project_id" ? " AND project_id=$3" : ""} AND deleted_at IS NULL
+           ${path.entity === "project" ? "UNION ALL SELECT 1 FROM milestones WHERE organization_id=$1 AND workspace_id=$2 AND project_id=$3 AND deleted_at IS NULL" : ""} LIMIT 1`,
           childKey === "project_id"
             ? [organizationId, workspace.row.id, existing.id]
             : [organizationId, existing.id],
@@ -295,7 +314,7 @@ export async function executeWork(
           throw new HttpError(409, "请先删除父对象中的现有内容");
       }
       const deleted = await db.query<Row>(
-        `UPDATE ${table} SET deleted_at=now(),updated_at=now(),updated_by=$${filter.values.length + 1},version=version+1 WHERE ${filter.where} RETURNING *`,
+        `UPDATE ${table} SET deleted_at=now(),updated_at=now(),updated_by=$${filter.values.length + 1},version=version+1 WHERE ${filter.where} RETURNING ${fields}`,
         [...filter.values, userId],
       );
       const row = deleted.rows[0];
@@ -329,12 +348,19 @@ export async function executeWork(
       values.push(input.stage);
       updates.push(`stage=$${values.length}`);
     }
-    if (path.entity === "task" && input.status !== undefined) {
+    if (
+      (path.entity === "task" || path.entity === "milestone") &&
+      input.status !== undefined
+    ) {
       values.push(input.status);
       updates.push(`status=$${values.length}`);
     }
+    if (path.entity === "milestone") {
+      values.push(input.dueOn);
+      updates.push(`due_on=$${values.length}`);
+    }
     const updated = await db.query<Row>(
-      `UPDATE ${table} SET ${updates.join(",")} WHERE ${filter.where} RETURNING *`,
+      `UPDATE ${table} SET ${updates.join(",")} WHERE ${filter.where} RETURNING ${fields}`,
       values,
     );
     const row = updated.rows[0];
