@@ -7,6 +7,7 @@ import { once } from "node:events";
 import net from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 import pg from "pg";
+import { verifyPlanAndDelivery } from "./verify-m2.mjs";
 
 const adminUrl = process.env.M1_TEST_ADMIN_URL;
 if (!adminUrl)
@@ -723,6 +724,10 @@ try {
   await request(a, "DELETE", wp, { version: wedit.version }, [200, 204]);
   assert.equal((await object(a, "GET", wa)).items.length, 0);
   assert.equal((await object(b, "GET", wb)).items.length, 1);
+  await verifyPlanAndDelivery({
+    request, object, account, actor, login, a, b, oa,
+    restart: async () => { await stop(); await start(); },
+  });
   account(
     "reset-password",
     ["--email", editor.email],

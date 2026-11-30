@@ -298,6 +298,11 @@ export async function executeWork(
         );
         if (references.rowCount)
           throw new HttpError(409, "请先从周计划移除该任务");
+        const deliveries = await db.query(
+          "SELECT 1 FROM task_deliveries WHERE organization_id=$1 AND workspace_id=$2 AND task_id=$3 LIMIT 1",
+          [organizationId, workspace.row.id, existing.id],
+        );
+        if (deliveries.rowCount) throw new HttpError(409, "该任务已有交付历史，须保留任务记录");
       }
       if (path.entity === "workspace" || path.entity === "project") {
         const childTable = path.entity === "workspace" ? "projects" : "tasks";

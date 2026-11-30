@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
+import type { PoolClient } from "pg";
 import { addDays, mondayOf, todayInShanghai } from "../../work-week";
 import { transaction } from "../db";
 import { HttpError, readJson } from "../http";
@@ -24,6 +25,28 @@ type Entry = {
   version: number;
 };
 
+export function planWeek(request: Request): string {
+  const week = new URL(request.url).searchParams.get("week") ?? mondayOf(todayInShanghai());
+  if (!date.safeParse(week).success || week !== mondayOf(week) || week > "9999-12-20")
+    throw new HttpError(400, "周计划起始日须为有效周一。");
+  return week;
+}
+
+export async function readPlanItems(db: PoolClient, scope: string[]) {
+  return (await db.query(
+    `SELECT pi.id, pi.task_id AS "taskId", to_char(pi.planned_on,'YYYY-MM-DD') AS "plannedOn",
+      pi.expected_delivery AS "expectedDelivery", pi.version, t.name AS "taskName", t.status,
+      p.name AS "projectName"
+    FROM weekly_plan_items pi
+    JOIN tasks t ON (t.organization_id,t.workspace_id,t.id)=(pi.organization_id,pi.workspace_id,pi.task_id)
+    JOIN projects p ON (p.organization_id,p.workspace_id,p.id)=(t.organization_id,t.workspace_id,t.project_id)
+    WHERE pi.organization_id=$1 AND pi.workspace_id=$2 AND pi.week_start=$3 AND pi.deleted_at IS NULL
+      AND t.deleted_at IS NULL AND p.deleted_at IS NULL
+    ORDER BY pi.planned_on,pi.created_at,pi.id`,
+    scope,
+  )).rows;
+}
+
 export async function plans(
   request: Request,
   actor: string,
@@ -42,16 +65,7 @@ export async function plans(
   )
     throw new HttpError(405, "此资源不支持该操作");
 
-  const rawWeek =
-    new URL(request.url).searchParams.get("week") ??
-    mondayOf(todayInShanghai());
-  if (
-    !date.safeParse(rawWeek).success ||
-    rawWeek !== mondayOf(rawWeek) ||
-    rawWeek > "9999-12-20"
-  )
-    throw new HttpError(400, "周计划起始日须为有效周一。");
-  const week = rawWeek;
+  const week = planWeek(request);
   const raw = method === "GET" ? null : await readJson(request);
   const create = method === "POST" ? createInput.parse(raw) : null;
   const update = method === "PATCH" ? updateInput.parse(raw) : null;
@@ -72,18 +86,7 @@ export async function plans(
     );
     const args = [org, workspace, week];
     if (method === "GET") {
-      const result = await db.query(
-        `SELECT pi.id, pi.task_id AS "taskId", to_char(pi.planned_on,'YYYY-MM-DD') AS "plannedOn",
-          pi.expected_delivery AS "expectedDelivery", pi.version, t.name AS "taskName", t.status,
-          p.name AS "projectName"
-        FROM weekly_plan_items pi
-        JOIN tasks t ON (t.organization_id,t.workspace_id,t.id)=(pi.organization_id,pi.workspace_id,pi.task_id)
-        JOIN projects p ON (p.organization_id,p.workspace_id,p.id)=(t.organization_id,t.workspace_id,t.project_id)
-        WHERE pi.organization_id=$1 AND pi.workspace_id=$2 AND pi.week_start=$3 AND pi.deleted_at IS NULL
-          AND t.deleted_at IS NULL AND p.deleted_at IS NULL
-        ORDER BY pi.planned_on,pi.created_at,pi.id`,
-        args,
-      );
+      const items = await readPlanItems(db, args);
       const candidates =
         access === "viewer"
           ? []
@@ -98,7 +101,7 @@ export async function plans(
                 args,
               )
             ).rows;
-      return { items: result.rows, candidates, access, weekStart: week };
+      return { items, candidates, access, weekStart: week };
     }
     if (access === "viewer") throw new HttpError(403, "当前空间为只读。");
     let prior: Entry | undefined;

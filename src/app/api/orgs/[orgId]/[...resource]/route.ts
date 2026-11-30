@@ -10,6 +10,8 @@ import { executeWork } from "../../../../../server/work/service";
 import { members } from "../../../../../server/work/members";
 import { plans } from "../../../../../server/work/plans";
 import { dashboard } from "../../../../../server/work/dashboard";
+import { planVersions } from "../../../../../server/work/plan-versions";
+import { deliveries } from "../../../../../server/work/deliveries";
 import {
   parseInput,
   parseWorkPath,
@@ -25,6 +27,10 @@ async function handle(request: Request, context: Context): Promise<Response> {
     const user = await requireUser(request);
     const { orgId, resource } = await context.params;
     if (!validId(orgId)) throw new HttpError(404, "未找到资源");
+    if (resource[0] === "workspaces" && resource[2] === "plan-versions")
+      return json(await planVersions(request, user.id, orgId, resource), request.method === "POST" ? 201 : 200);
+    if (resource[0] === "workspaces" && resource[2] === "projects" && resource[4] === "tasks" && resource[6] === "deliveries")
+      return json(await deliveries(request, user.id, orgId, resource), request.method === "POST" ? 201 : 200);
     if (resource[0] === "members")
       return json(
         await members(request, user.id, orgId, resource),
