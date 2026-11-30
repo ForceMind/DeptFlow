@@ -196,3 +196,37 @@ export async function verifyReportAnalysis({ request, object, a, b, restart }, {
   console.log("PASS AI 关闭到组织授权、原文限定出站模拟、任务候选/版本校验、人工确认与暂缓回读");
   return { itemId: item.id, decision, task: before };
 }
+
+export async function verifyReportEditions({ request, object, a, b, legacy, restart }, { workspace, editor }, { reportId, week }, { decision, task }) {
+  const endpoint = workspace + "/report-summaries?week=" + week;
+  const department = endpoint + "&kind=department";
+  const personal = endpoint + "&kind=manager";
+  await object(a, "PATCH", workspace + "/reports/" + reportId + "?week=" + week, { decision: "accepted", note: "核对了来源" });
+  await request(editor, "GET", personal, undefined, 403);
+  await request(b, "GET", department, undefined, 404);
+  const draft = await object(a, "GET", department);
+  assert.deepEqual(draft.eligible.map((item) => item.id), [reportId]);
+  assert.equal(draft.analysisSnapshot[0].taskId, task.id);
+  const payload = { body: "团队已完成本周验收", sourceIds: [reportId], confirmationToken: draft.confirmationToken };
+  await request(a, "POST", personal, payload, 400);
+  const departmentV1 = await object(a, "POST", department, payload, 201);
+  assert.equal(departmentV1.version, 1);
+  const personalV1 = await object(a, "POST", personal, { ...payload, managerContribution: "本人组织验收并核对版本" }, 201);
+  assert.equal(personalV1.version, 1);
+  assert.equal(personalV1.managerContribution, "本人组织验收并核对版本");
+  assert.deepEqual((await object(legacy, "GET", personal)).items, []);
+  assert.equal((await object(legacy, "GET", department)).items[0].id, departmentV1.id);
+  await request(a, "PATCH", decision, { decision: "deferred", taskId: null, taskVersion: null }, 200);
+  await request(a, "POST", department, payload, 409);
+  const refreshed = await object(a, "GET", department);
+  const second = await object(a, "POST", department, { ...payload, confirmationToken: refreshed.confirmationToken }, 201);
+  assert.equal(second.version, 2);
+  assert.equal(second.analysisSnapshot[0].decision, "deferred");
+  await restart();
+  const historical = (await object(a, "GET", department)).items[1];
+  assert.deepEqual(historical, departmentV1);
+  assert.equal(historical.analysisSnapshot[0].taskName, task.name);
+  assert.equal(historical.analysisSnapshot[0].evidence, "空间编辑成员的原文");
+  assert.deepEqual((await object(a, "GET", personal)).items[0], personalV1);
+  console.log("PASS 部门/个人周报分别编号、负责人私有权限、固定原文和人工决定及重启回读");
+}

@@ -96,7 +96,7 @@ test("成员提交和修订周报，管理员审核并冻结汇总来源", async
     await author.getByLabel("周报正文", { exact: true }).fill("第一版成果原文");
     await author.getByRole("button", { name: "提交周报", exact: true }).click();
     await expect(author.getByRole("article", { name: "提交成员 周报 v1" })).toContainText("第一版成果原文");
-    await expect(author.getByRole("region", { name: "固定来源周汇总" })).toHaveCount(0);
+    await expect(author.getByRole("region", { name: "固定来源周报" })).toHaveCount(0);
 
     await page.getByRole("navigation", { name: "层级导航" }).getByRole("button", { name: "工作空间", exact: true }).click();
     await openReports(page);
@@ -116,12 +116,22 @@ test("成员提交和修订周报，管理员审核并冻结汇总来源", async
     const second = page.getByRole("article", { name: "提交成员 周报 v2" });
     await second.getByRole("button", { name: "审核周报" }).click();
     await page.getByRole("button", { name: "审核通过", exact: true }).click();
-    await page.getByLabel("周汇总正文", { exact: true }).fill("汇总采用成员第二版成果");
-    await page.getByRole("button", { name: "保存周汇总" }).click();
-    const summary = page.getByRole("article", { name: "周汇总 v1" });
+    await page.getByLabel("部门周报正文", { exact: true }).fill("汇总采用成员第二版成果");
+    await page.getByRole("button", { name: "保存部门工作周报" }).click();
+    const summary = page.getByRole("article", { name: "部门工作周报 v1" });
     await expect(summary).toContainText("汇总采用成员第二版成果");
     await summary.getByText("查看固定来源（1）", { exact: true }).click();
     await expect(summary.getByText("第二版成果原文，已补充", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "负责人个人周报", exact: true }).click();
+    await page.getByLabel("团队进展与下周安排", { exact: true }).fill("团队交付已回读");
+    await page.getByLabel("本人履责与贡献", { exact: true }).fill("协调验收时段并核对版本");
+    await page.getByRole("button", { name: "保存负责人个人周报" }).click();
+    const personal = page.getByRole("article", { name: "负责人个人周报 v1" });
+    await expect(personal).toContainText("协调验收时段并核对版本");
+    await expect(personal).toContainText("团队交付已回读");
+    await page.getByRole("button", { name: "部门工作周报", exact: true }).click();
+    await expect(summary).toContainText("汇总采用成员第二版成果");
+    await expect(summary).not.toContainText("协调验收时段并核对版本");
   } finally {
     await author.close();
   }

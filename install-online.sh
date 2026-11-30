@@ -85,15 +85,16 @@ if [[ -e $directory ]]; then
   git -C "$directory" -c "remote.origin.url=$source_repository" fetch --tags origin refs/heads/dev:refs/remotes/origin/dev
   selected=$(select_revision "$directory")
   git -C "$directory" merge-base --is-ancestor HEAD "$selected" || fail '本地提交无法快进到目标版本；不自动降级或覆盖本地历史。'
-  git -C "$directory" merge --ff-only "$selected"
+  # Public source files must be readable by the image and database users.
+  (umask 022; git -C "$directory" merge --ff-only "$selected")
 else
   temporary_directory=$(mktemp -d "$parent/.deptflow-install.XXXXXXXX")
   repository="$temporary_directory/checkout"
-  git init --quiet "$repository"
+  (umask 022; git init --quiet "$repository")
   git -C "$repository" remote add origin "$source_repository"
   git -C "$repository" fetch --tags origin refs/heads/dev:refs/remotes/origin/dev
   selected=$(select_revision "$repository")
-  git -C "$repository" checkout --quiet -b dev "$selected"
+  (umask 022; git -C "$repository" checkout --quiet -b dev "$selected")
   # GNU mv's no-clobber plus a post-check protects a directory created meanwhile.
   mv --no-clobber --no-target-directory -- "$repository" "$directory"
   [[ ! -e $repository ]] || fail '目标目录在安装期间已被创建；未覆盖。'

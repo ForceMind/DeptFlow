@@ -7,7 +7,7 @@ import { once } from "node:events";
 import net from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 import pg from "pg";
-import { verifyPlanAndDelivery, verifyReportAnalysis, verifyReportImports, verifyReports } from "./verify-m2.mjs";
+import { verifyPlanAndDelivery, verifyReportAnalysis, verifyReportEditions, verifyReportImports, verifyReports } from "./verify-m2.mjs";
 
 const adminUrl = process.env.M1_TEST_ADMIN_URL;
 if (!adminUrl)
@@ -134,6 +134,7 @@ async function object(who, method, path, data, status = 200) {
 }
 const a = actor("alpha@example.test"),
   b = actor("beta@example.test"),
+  legacy = actor("legacy-editor@example.test"),
   viewer = actor("reader@example.test"),
   editor = actor("editor@example.test"),
   otherMember = actor("other@example.test");
@@ -147,7 +148,10 @@ try {
     await owner.query(
       "CREATE TABLE schema_migrations (name text PRIMARY KEY, checksum text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now())",
     );
-    for (const file of ["001-identity.sql", "002-work.sql", "003-members-milestones.sql", "004-plans.sql"]) {
+    for (const file of [
+      "001-identity.sql", "002-work.sql", "003-members-milestones.sql", "004-plans.sql",
+      "005-plan-delivery-history.sql", "006-member-reports.sql",
+    ]) {
       const sql = (
         await readFile(
           new URL("../db/migrations/" + file, import.meta.url),
@@ -173,6 +177,31 @@ try {
     ["--email", b.email, "--name", "负责人乙", "--organization", "验证组织乙"],
     b.password,
   ).organizationId;
+  const oldOrg = account(
+    "bootstrap",
+    ["--email", legacy.email, "--name", "存量负责人", "--organization", "升级验证组织"],
+    legacy.password,
+  );
+  const legacySpace = randomUUID(), legacyRevision = randomUUID(), legacySummary = randomUUID();
+  const oldWeek = "2026-11-23";
+  const oldScope = [oldOrg.organizationId, legacySpace, oldWeek];
+  const fixture = new pg.Client({ connectionString: dbUrl.href });
+  await fixture.connect();
+  try {
+    await fixture.query("INSERT INTO org_members(organization_id,user_id,role) VALUES($1,$2,'admin')", [oa, oldOrg.userId]);
+    await fixture.query(`INSERT INTO workspaces(id,organization_id,name,created_by,updated_by)
+      VALUES($1,$2,'既有工作空间',$3,$3)`, [legacySpace, oldOrg.organizationId, oldOrg.userId]);
+    await fixture.query(`INSERT INTO report_revisions(id,organization_id,workspace_id,week_start,author_id,author_name,version,body)
+      VALUES($4,$1,$2,$3,$5,'存量负责人',1,'存量周报原文')`, [...oldScope, legacyRevision, oldOrg.userId]);
+    await fixture.query(`INSERT INTO report_reviews(report_id,organization_id,workspace_id,week_start,decision,note,reviewed_by)
+      VALUES($4,$1,$2,$3,'accepted','',$5)`, [...oldScope, legacyRevision, oldOrg.userId]);
+    await fixture.query(`INSERT INTO report_summaries(id,organization_id,workspace_id,week_start,version,body,created_by)
+      VALUES($4,$1,$2,$3,1,'存量周汇总正文',$5)`, [...oldScope, legacySummary, oldOrg.userId]);
+    await fixture.query(`INSERT INTO report_summary_sources(organization_id,workspace_id,week_start,summary_id,report_id)
+      VALUES($1,$2,$3,$4,$5)`, [...oldScope, legacySummary, legacyRevision]);
+  } finally {
+    await fixture.end();
+  }
   script("scripts/migrate.mjs");
   script("scripts/migrate.mjs");
   const runtimePassword = randomBytes(24).toString("hex");
@@ -194,6 +223,14 @@ try {
   runtime.password = runtimePassword;
   env.DATABASE_URL = runtime.href;
   await start();
+  await login(legacy);
+  const upgraded = "/api/orgs/" + oldOrg.organizationId + "/workspaces/" + legacySpace + "/report-summaries?week=" + oldWeek;
+  const previous = (await object(legacy, "GET", upgraded)).items[0];
+  assert.equal(previous.id, legacySummary);
+  assert.equal(previous.kind, "department");
+  assert.equal(previous.sources[0].body, "存量周报原文");
+  assert.deepEqual((await object(legacy, "GET", upgraded + "&kind=manager")).items, []);
+  console.log("PASS 0.4.0 存量汇总升级为部门周报，编号及原文来源保留");
   assert.equal((await login(a)).organizations[0].id, oa);
   assert.equal((await login(b)).organizations[0].id, ob);
   const wa = "/api/orgs/" + oa + "/workspaces",
@@ -729,13 +766,14 @@ try {
   assert.equal((await object(a, "GET", wa)).items.length, 0);
   assert.equal((await object(b, "GET", wb)).items.length, 1);
   const m2 = {
-    request, object, account, actor, login, a, b, oa,
+    request, object, account, actor, login, a, b, oa, legacy,
     restart: async () => { await stop(); await start(); },
   };
   const reportSpace = await verifyPlanAndDelivery(m2);
   await verifyReports(m2, reportSpace);
   const imported = await verifyReportImports(m2, reportSpace);
-  await verifyReportAnalysis(m2, reportSpace, imported);
+  const analysis = await verifyReportAnalysis(m2, reportSpace, imported);
+  await verifyReportEditions(m2, reportSpace, imported, analysis);
   account(
     "reset-password",
     ["--email", editor.email],

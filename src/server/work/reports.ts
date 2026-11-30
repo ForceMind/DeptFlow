@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { transaction } from "../db";
 import { HttpError, readJson } from "../http";
@@ -15,7 +15,10 @@ const review = z.object({
 const summarize = z.object({
   body,
   sourceIds: z.array(z.string().uuid()).min(1).max(500),
+  managerContribution: z.string().trim().max(4000).default(""),
+  confirmationToken: z.string().regex(/^[a-f0-9]{64}$/).optional(),
 }).strict();
+const reportKind = z.enum(["department", "manager"]);
 
 type Revision = {
   id: string;
@@ -38,6 +41,9 @@ type Summary = {
   body: string;
   createdAt: Date;
   sources: Revision[];
+  kind: "department" | "manager";
+  managerContribution: string;
+  analysisSnapshot: object[];
 };
 const historyScope = "organization_id=$1 AND workspace_id=$2 AND week_start=$3";
 const revisionFields = `r.id,r.author_id AS "authorId",r.author_name AS "authorName",r.version,r.body,
@@ -98,7 +104,12 @@ export async function reportSummaries(request: Request, actor: string, org: stri
   const workspace = path[1];
   if (path.length !== 3 || !validId(workspace)) throw new HttpError(404, "未找到资源。");
   if (!["GET","POST"].includes(request.method)) throw new HttpError(405, "此资源不支持该操作。");
-  const input = request.method === "POST" ? summarize.parse(await readJson(request)) : null;
+  const kind = reportKind.parse(new URL(request.url).searchParams.get("kind") ?? "department");
+  const input = request.method === "POST" ? summarize.parse(await readJson(request, 96 * 1024)) : null;
+  if (input && kind === "manager" && !input.managerContribution)
+    throw new HttpError(400, "负责人个人周报须单独记录本人履责与贡献。");
+  if (input && kind === "department" && input.managerContribution)
+    throw new HttpError(400, "请在负责人个人周报中记录本人贡献。");
   const scope = [org, workspace, planWeek(request)];
   return transaction(async (db) => {
     const role = await orgRole(db, org, actor);
@@ -112,29 +123,53 @@ export async function reportSummaries(request: Request, actor: string, org: stri
       WHERE d.decision='accepted' ORDER BY r.author_name,r.author_id`,
       scope,
     )).rows;
+    const sourceIds = eligible.map((report) => report.id);
+    const analysisSnapshot = (await db.query<{ items: object[] }>(
+      `SELECT COALESCE(jsonb_agg(jsonb_build_object(
+        'sourceId',i.report_id,'itemId',i.id,'summary',i.summary,'evidence',i.evidence,
+        'promptVersion',r.prompt_version,'model',r.model,'decisionId',d.id,'decisionVersion',d.version,
+        'decision',d.decision,'taskId',d.task_id,'taskName',d.task_name,'taskVersion',d.task_version,
+        'decidedBy',d.decided_by,'decidedAt',d.created_at
+      ) ORDER BY i.report_id,i.ordinal,i.id),'[]'::jsonb) AS items
+      FROM report_analysis_items i JOIN report_analysis_runs r ON r.id=i.run_id
+      JOIN LATERAL (
+        SELECT * FROM report_analysis_decisions WHERE item_id=i.id ORDER BY version DESC LIMIT 1
+      ) d ON true
+      WHERE i.organization_id=$1 AND i.workspace_id=$2 AND i.week_start=$3 AND i.report_id=ANY($4::uuid[])`,
+      [...scope, sourceIds],
+    )).rows[0].items;
+    const snapshotText = JSON.stringify(analysisSnapshot);
+    const confirmationToken = createHash("sha256").update(JSON.stringify([sourceIds, analysisSnapshot])).digest("hex");
     const history = (await db.query<Summary>(
-      `SELECT s.id,s.version,s.body,s.created_at AS "createdAt",sources.items AS sources
+      `SELECT s.id,s.version,s.body,s.kind,s.manager_contribution AS "managerContribution",
+        s.analysis_snapshot AS "analysisSnapshot",s.created_at AS "createdAt",sources.items AS sources
       FROM report_summaries s CROSS JOIN LATERAL (
         SELECT jsonb_agg(jsonb_build_object('id',r.id,'authorId',r.author_id,'authorName',r.author_name,
           'version',r.version,'body',r.body,'importBatchId',r.import_batch_id,'importRow',r.import_row) ORDER BY r.author_name,r.author_id) AS items
         FROM report_summary_sources f JOIN report_revisions r ON r.id=f.report_id WHERE f.summary_id=s.id
       ) sources
-      WHERE s.organization_id=$1 AND s.workspace_id=$2 AND s.week_start=$3 ORDER BY s.version DESC`,
-      scope,
+      WHERE s.organization_id=$1 AND s.workspace_id=$2 AND s.week_start=$3 AND s.kind=$4
+        AND (s.kind='department' OR s.created_by=$5) ORDER BY s.version DESC`,
+      [...scope, kind, actor],
     )).rows;
-    if (!input) return { items: history, eligible };
+    if (!input) return { items: history, eligible, analysisSnapshot, confirmationToken };
     const selected = new Set(input.sourceIds);
     if (!eligible.length || selected.size !== input.sourceIds.length || eligible.length !== selected.size ||
       eligible.some((report) => !selected.has(report.id)))
       throw new HttpError(409, "获准纳入汇总的周报已变化，请刷新并核对来源。");
+    if ((input.confirmationToken || analysisSnapshot.length) && input.confirmationToken !== confirmationToken)
+      throw new HttpError(409, "人工关联决定已变化，请刷新核对后保存。");
     const current = history[0];
     if (current?.body === input.body && current.sources.length === selected.size &&
+      current.managerContribution === input.managerContribution &&
+      JSON.stringify(current.analysisSnapshot) === snapshotText &&
       current.sources.every((source) => selected.has(source.id)))
       throw new HttpError(409, "汇总内容及来源与最新版本一致。");
     const summary = (await db.query<Summary>(
-      `INSERT INTO report_summaries(id,organization_id,workspace_id,week_start,version,body,created_by)
-      VALUES($4,$1,$2,$3,$5,$6,$7) RETURNING id,version,body,created_at AS "createdAt"`,
-      [...scope, randomUUID(), (current?.version ?? 0) + 1, input.body, actor],
+      `INSERT INTO report_summaries(id,organization_id,workspace_id,week_start,version,body,created_by,kind,manager_contribution,analysis_snapshot)
+      VALUES($4,$1,$2,$3,$5,$6,$7,$8,$9,$10)
+      RETURNING id,version,body,kind,manager_contribution AS "managerContribution",analysis_snapshot AS "analysisSnapshot",created_at AS "createdAt"`,
+      [...scope, randomUUID(), (current?.version ?? 0) + 1, input.body, actor, kind, input.managerContribution, snapshotText],
     )).rows[0];
     await db.query(
       `INSERT INTO report_summary_sources(organization_id,workspace_id,week_start,summary_id,report_id)

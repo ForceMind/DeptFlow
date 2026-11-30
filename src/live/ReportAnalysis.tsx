@@ -14,7 +14,9 @@ type Data = {
 };
 const textStyle = { whiteSpace: "pre-wrap", overflowWrap: "anywhere" } as const;
 
-export function ReportAnalysis({ workspaceUrl, week, reportId }: { workspaceUrl: string; week: string; reportId: string }) {
+export function ReportAnalysis({ workspaceUrl, week, reportId, onDecision }: {
+  workspaceUrl: string; week: string; reportId: string; onDecision?: () => void;
+}) {
   const [data, setData] = useState<Data>();
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -51,7 +53,10 @@ export function ReportAnalysis({ workspaceUrl, week, reportId }: { workspaceUrl:
       const result = await request<Data>(`${endpoint}${itemId ? "/" + encodeURIComponent(itemId) : ""}${query}`, {
         method: itemId ? "PATCH" : "POST", body: JSON.stringify(payload), signal: controller.signal,
       });
-      if (!controller.signal.aborted) { setData(result); setNotice(message); setConsent(false); }
+      if (!controller.signal.aborted) {
+        setData(result); setNotice(message); setConsent(false);
+        if (itemId) onDecision?.();
+      }
     } catch (failure) {
       if (!controller.signal.aborted) { setError(errorText(failure)); setRevision((value) => value + 1); }
     } finally { if (!controller.signal.aborted) setBusy(false); }

@@ -47,4 +47,11 @@ test("批量导入、明确授权提取及人工关联已有任务", async ({ pa
   await expect(analysis.getByRole("status").filter({ hasText: "人工关联已确认" })).toBeVisible();
   const unchanged = await page.request.get(projects + "/" + project.id + "/tasks/" + task.id);
   expect(await unchanged.json()).toMatchObject({ version: task.version, status: "待开始" });
+  await report.getByRole("button", { name: "审核周报", exact: true }).click();
+  await report.getByRole("button", { name: "审核通过", exact: true }).click();
+  await page.getByLabel("部门周报正文", { exact: true }).fill("打包检查已完成核对");
+  await page.getByRole("button", { name: "保存部门工作周报", exact: true }).click();
+  const summary = page.getByRole("article", { name: "部门工作周报 v1" });
+  await summary.getByText("人工关联记录（1）", { exact: true }).click();
+  await expect(summary.getByText("已关联 打包检查 · 任务 v1", { exact: true })).toBeVisible();
 });

@@ -32,6 +32,22 @@ type Source = {
   authorName: string;
   version: number;
   body: string;
+  importBatchId: string | null;
+  importRow: number | null;
+};
+type ReportKind = "department" | "manager";
+const reportNames: Record<ReportKind, string> = {
+  department: "部门工作周报",
+  manager: "负责人个人周报",
+};
+type AnalysisDecision = {
+  sourceId: string;
+  decisionId: string;
+  decision: "confirmed" | "deferred";
+  summary: string;
+  evidence: string;
+  taskName: string | null;
+  taskVersion: number | null;
 };
 type Summary = {
   id: string;
@@ -39,8 +55,15 @@ type Summary = {
   body: string;
   createdAt: string;
   sources: Source[];
+  managerContribution: string;
+  analysisSnapshot: AnalysisDecision[];
 };
-type Summaries = { items: Summary[]; eligible: Source[] };
+type Summaries = {
+  items: Summary[];
+  eligible: Source[];
+  analysisSnapshot: AnalysisDecision[];
+  confirmationToken: string;
+};
 const textStyle = { whiteSpace: "pre-wrap", overflowWrap: "anywhere" } as const;
 
 export function WeeklyReports({
@@ -58,6 +81,7 @@ export function WeeklyReports({
   const [body, setBody] = useState("");
   const [reviewing, setReviewing] = useState("");
   const [analysisId, setAnalysisId] = useState("");
+  const [analysisRevision, setAnalysisRevision] = useState(0);
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -325,7 +349,10 @@ export function WeeklyReports({
                     <button className="live-button" onClick={() => setAnalysisId(analysisId === item.id ? "" : item.id)}>
                       {analysisId === item.id ? "收起 AI 分析" : "AI 提取与任务关联"}
                     </button>
-                    {analysisId === item.id && <ReportAnalysis key={item.id} workspaceUrl={workspaceUrl} week={week} reportId={item.id} />}
+                    {analysisId === item.id && (
+                      <ReportAnalysis key={item.id} workspaceUrl={workspaceUrl} week={week} reportId={item.id}
+                        onDecision={() => setAnalysisRevision((value) => value + 1)} />
+                    )}
                   </>
                 )}
               </article>
@@ -347,7 +374,7 @@ export function WeeklyReports({
           key={`${workspaceUrl}:${week}`}
           workspaceUrl={workspaceUrl}
           week={week}
-          reportRevision={revision}
+          reportRevision={revision + analysisRevision}
           disabled={busy || loading}
           onBusyChange={setSummaryBusy}
         />
@@ -372,12 +399,26 @@ function ReportSummaries({
   const [data, setData] = useState<Summaries>();
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [body, setBody] = useState("");
+  const [kind, setKind] = useState<ReportKind>("department");
+  const [drafts, setDrafts] = useState<Record<ReportKind, string>>({ department: "", manager: "" });
+  const [contribution, setContribution] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [revision, setRevision] = useState(0);
   const operation = useRef<AbortController | null>(null);
-  const endpoint = `${workspaceUrl}/report-summaries`;
+  const endpoint = `${workspaceUrl}/report-summaries?week=${week}&kind=${kind}`;
+  const body = drafts[kind];
+  const title = reportNames[kind];
+  const setBody = (value: string) => setDrafts((current) => ({ ...current, [kind]: value }));
+
+  function choose(next: ReportKind) {
+    if (busy || next === kind) return;
+    setLoading(true);
+    setData(undefined);
+    setError("");
+    setNotice("");
+    setKind(next);
+  }
 
   useEffect(() => {
     return () => operation.current?.abort();
@@ -392,7 +433,7 @@ function ReportSummaries({
     const controller = new AbortController();
     setLoading(true);
     setData(undefined);
-    void request<Summaries>(`${endpoint}?week=${week}`, { signal: controller.signal })
+    void request<Summaries>(endpoint, { signal: controller.signal })
       .then((result) => {
         if (!controller.signal.aborted) setData(result);
       })
@@ -409,7 +450,11 @@ function ReportSummaries({
     event.preventDefault();
     if (!data?.eligible.length || disabled || loading || busy) return;
     if (!body.trim()) {
-      setError("请填写周汇总正文。");
+      setError("请填写报告正文。");
+      return;
+    }
+    if (kind === "manager" && !contribution.trim()) {
+      setError("请填写本人履责与贡献。");
       return;
     }
     const controller = new AbortController();
@@ -418,14 +463,20 @@ function ReportSummaries({
     setError("");
     setNotice("");
     try {
-      await request(`${endpoint}?week=${week}`, {
+      await request(endpoint, {
         method: "POST",
-        body: JSON.stringify({ body: body.trim(), sourceIds: data.eligible.map((item) => item.id) }),
+        body: JSON.stringify({
+          body: body.trim(),
+          sourceIds: data.eligible.map((item) => item.id),
+          confirmationToken: data.confirmationToken,
+          ...(kind === "manager" ? { managerContribution: contribution.trim() } : {}),
+        }),
         signal: controller.signal,
       });
       if (controller.signal.aborted) return;
       setBody("");
-      setNotice("周汇总已保存，正文和全部来源版本已固定。后续周报修订不会改写此汇总。");
+      if (kind === "manager") setContribution("");
+      setNotice(`${title}已保存，正文、原文来源和人工关联已固定。`);
       setLoading(true);
       setRevision((value) => value + 1);
     } catch (failure) {
@@ -441,9 +492,9 @@ function ReportSummaries({
   }
 
   return (
-    <section className="live-panel live-section" aria-label="固定来源周汇总">
+    <section className="live-panel live-section" aria-label="固定来源周报">
       <div className="live-panel-head">
-        <h2>固定来源周汇总</h2>
+        <h2>报告与固定来源</h2>
         <button
           className="live-button"
           disabled={busy || disabled || loading}
@@ -456,9 +507,17 @@ function ReportSummaries({
           刷新汇总来源
         </button>
       </div>
+      <div className="live-actions" aria-label="报告类型">
+        {(["department", "manager"] as const).map((option) => (
+          <button key={option} className={`live-button${kind === option ? " live-primary" : ""}`}
+            aria-pressed={kind === option} disabled={busy || disabled} onClick={() => choose(option)}>
+            {reportNames[option]}
+          </button>
+        ))}
+      </div>
       <p className="live-muted">
         仅纳入每位作者最新且已审核的周报。最新修订待审核或已退回时，不纳入本次来源。
-        保存时固定全部来源的版本与原文，后续修订不会覆盖历史汇总。
+        保存时固定全部来源的版本、原文和已记录的人工关联决定。
       </p>
       {error && <p className="live-error" role="alert">{error}</p>}
       {notice && <p className="live-notice" role="status">{notice}</p>}
@@ -473,47 +532,76 @@ function ReportSummaries({
                   <p style={textStyle}>{source.body}</p>
                 </details>
               ))}
+              <DecisionSources decisions={data.analysisSnapshot} sources={data.eligible} />
               <form className="live-form live-section" onSubmit={save}>
                 <label>
-                  <span>周汇总正文</span>
+                  <span>{kind === "department" ? "部门周报正文" : "团队进展与下周安排"}</span>
                   <textarea
                     value={body}
                     onChange={(event) => setBody(event.target.value)}
                     required
                     maxLength={6000}
                     disabled={busy || disabled}
-                    placeholder="核对上述来源后，填写本周汇总"
+                    placeholder={kind === "department" ? "记录部门成果、进展、风险及下周计划" : "记录与本人职责相关的团队进展及后续安排"}
                   />
                 </label>
+                {kind === "manager" && <label>
+                  <span>本人履责与贡献</span>
+                  <textarea value={contribution} onChange={(event) => setContribution(event.target.value)}
+                    required maxLength={4000} disabled={busy || disabled} placeholder="填写本人统筹、决策或协调及相应事实" />
+                </label>}
                 <p className="live-muted">保存将引用上方全部 {data.eligible.length} 份来源，请先核对原文。</p>
                 <div className="live-actions">
                   <button className="live-button live-primary" disabled={busy || disabled}>
-                    {busy ? "正在保存…" : "保存周汇总"}
+                    {busy ? "正在保存…" : `保存${title}`}
                   </button>
                 </div>
               </form>
             </>
-          ) : <p className="live-muted">暂无可纳入的已审核周报，审核通过后可创建周汇总。</p>}
-          <h3>周汇总历史 · {data.items.length} 个版本</h3>
-          {!data.items.length && <p className="live-muted">本周尚无周汇总。</p>}
+          ) : <p className="live-muted">暂无可纳入的已审核周报，审核通过后可保存报告。</p>}
+          <h3>{title}历史 · {data.items.length} 个版本</h3>
+          {!data.items.length && <p className="live-muted">本周尚无{title}。</p>}
           {[...data.items].sort((a, b) => b.version - a.version).map((item) => (
-            <article className="live-section" key={item.id} aria-label={`周汇总 v${item.version}`}>
-              <h4>周汇总 v{item.version}</h4>
+            <article className="live-section" key={item.id} aria-label={`${title} v${item.version}`}>
+              <h4>{title} v{item.version}</h4>
               <p className="live-muted">保存时间 <time dateTime={item.createdAt}>{item.createdAt}</time></p>
               <p style={textStyle}>{item.body}</p>
+              {item.managerContribution && <>
+                <h5>本人履责与贡献</h5>
+                <p style={textStyle}>{item.managerContribution}</p>
+              </>}
               <details>
                 <summary>查看固定来源（{item.sources.length}）</summary>
                 {item.sources.map((source) => (
                   <article className="live-section" key={source.id} aria-label={`${source.authorName} 来源 v${source.version}`}>
                     <h4>{source.authorName} · 周报 v{source.version}</h4>
+                    <p className="live-muted">{source.importBatchId ? `CSV 导入 · 第 ${source.importRow} 条 · 批次 ${source.importBatchId}` : "成员提交"}</p>
                     <p style={textStyle}>{source.body}</p>
                   </article>
                 ))}
               </details>
+              <DecisionSources decisions={item.analysisSnapshot} sources={item.sources} />
             </article>
           ))}
         </>
       ) : null}
     </section>
   );
+}
+
+function DecisionSources({ decisions, sources }: { decisions: AnalysisDecision[]; sources: Source[] }) {
+  if (!decisions.length) return null;
+  const sourceById = new Map(sources.map((source) => [source.id, source]));
+  return <details className="live-section">
+    <summary>人工关联记录（{decisions.length}）</summary>
+    {decisions.map((entry) => {
+      const source = sourceById.get(entry.sourceId);
+      return <article className="live-section" key={entry.decisionId}>
+        <h5>{entry.summary}</h5>
+        <p className="live-muted">{source?.authorName} · 原文 v{source?.version}</p>
+        <blockquote style={textStyle}>{entry.evidence}</blockquote>
+        <p>{entry.decision === "confirmed" ? `已关联 ${entry.taskName} · 任务 v${entry.taskVersion}` : "已暂缓关联"}</p>
+      </article>;
+    })}
+  </details>;
 }

@@ -2,7 +2,7 @@
 
 ## 当前可执行范围
 
-首页使用 Next.js 服务与 PostgreSQL 17，M0 示例位于 `/demo`。启动与账号命令见 [README](../README.md)。迁移连接须能在目标库中建表、索引及函数；账号维护 CLI 使用有权管理账号和成员关系的受控连接。Web 进程只使用运行角色。升级前备份。现有数据库运行 `npm run db:migrate` 后，以迁移所有者在专用数据库执行 [db/runtime-grants.sql](../db/runtime-grants.sql)，为既有 `deptflow_app` 运行角色补齐授权，再启动 0.4.0。初次部署也在迁移后执行同一授权文件。使用 Docker Compose 时，服务器脚本自动应用这两步。参见[服务器一键部署](SERVER_DEPLOY.md)。
+首页使用 Next.js 服务与 PostgreSQL 17，M0 示例位于 `/demo`。启动与账号命令见 [README](../README.md)。迁移连接须能在目标库中建表、索引及函数；账号维护 CLI 使用有权管理账号和成员关系的受控连接。Web 进程只使用运行角色。升级前备份。现有数据库运行 `npm run db:migrate` 后，以迁移所有者在专用数据库执行 [db/runtime-grants.sql](../db/runtime-grants.sql)，为既有 `deptflow_app` 运行角色补齐授权，再启动 0.5.0。初次部署也在迁移后执行同一授权文件。使用 Docker Compose 时，服务器脚本自动应用这两步。参见[服务器一键部署](SERVER_DEPLOY.md)。
 
 运行角色没有建库、建表和修改密码哈希权限。身份写入使用列级授权，Web 插入组织成员时由数据库默认赋予普通成员角色。账号重置及已有全局账号加入其他组织仍由受控 CLI 处理。
 

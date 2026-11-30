@@ -62,6 +62,7 @@ target="$test_root/installed"
 # Exercise process substitution, fixed release, metadata and deployment dispatch.
 bash <(cat "$installer") --directory "$target" --revision v0.0.1
 [[ $(git -C "$target" rev-parse HEAD) == "$first" ]]
+[[ $(stat -c '%a' "$target/scripts/deploy.sh") == 644 ]]
 [[ $(git -C "$target" remote get-url origin) == https://github.com/ForceMind/DeptFlow.git ]]
 cp "$target/.local/server/deploy.env" "$test_root/config-before"
 bash "$installer" --directory "$target"
