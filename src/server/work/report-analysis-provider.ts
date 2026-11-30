@@ -4,7 +4,7 @@ import { HttpError } from "../http";
 export const analysisProvider = "https://api.openai.com/v1/chat/completions";
 export const analysisPromptVersion = "work-items-v1";
 export type AnalysisConfig = { key: string; model: string };
-export function analysisConfig(env: NodeJS.ProcessEnv = process.env): AnalysisConfig | null {
+export function analysisConfig(env: Readonly<Record<string, string | undefined>> = process.env): AnalysisConfig | null {
   const key = env.DEPTFLOW_OPENAI_API_KEY?.trim();
   const model = env.DEPTFLOW_OPENAI_MODEL?.trim();
   return key && model && model.length <= 200 ? { key, model } : null;
