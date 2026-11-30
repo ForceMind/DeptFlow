@@ -34,6 +34,10 @@ bash install-online.sh --revision 完整40位提交SHA
 
 在线安装另需 Git 和 curl；维护命令依赖 Linux 常见 coreutils。安装器检查 Docker daemon 可用性与 Compose 插件，但不替维护人安装或提升账号权限。升级前的备份与维护窗口要求仍然适用。
 
+## 按需启用周报 AI 提取
+
+在服务器受限文件 `.local/server/deploy.env` 中加入 `DEPTFLOW_OPENAI_API_KEY` 和 `DEPTFLOW_OPENAI_MODEL`，模型需支持 Chat Completions JSON 输出。重跑部署后，组织管理员在具体原文的“AI 提取与任务关联”面板核对端点、模型与发送范围，明确授权，再选择手动提取。默认关闭，切换模型后需重新授权。提供给 OpenAI 的内容是当前选定的周报正文；关联任务在本地匹配并由人确认。部署验收使用模拟 Provider。
+
 ## 前置条件与边界
 
 - Linux、Bash、`flock`、Docker Engine 和 Docker Compose v2，Compose 支持 `up --wait`。执行用户须能调用 Docker；脚本不安装系统软件或创建云资源。

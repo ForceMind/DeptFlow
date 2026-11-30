@@ -27,7 +27,7 @@ test("批量导入、明确授权提取及人工关联已有任务", async ({ pa
   const project = await create(projects, "打包项目");
   const task = await create(projects + "/" + project.id + "/tasks", "打包检查");
   await page.getByRole("navigation", { name: "层级导航" }).getByRole("button", { name: "工作空间", exact: true }).click();
-  await page.getByRole("row").filter({ hasText: "批量周报团队" }).getByRole("button", { name: "周报" }).click();
+  await page.getByRole("row").filter({ hasText: "批量周报团队" }).getByRole("button", { name: "周报", exact: true }).click();
   const importRegion = page.getByRole("region", { name: "批量导入周报" });
   await importRegion.getByLabel("CSV 内容").fill(`email,body\n${email},打包检查已验证，提交记录已归档。`);
   await importRegion.getByRole("button", { name: "预览导入" }).click();

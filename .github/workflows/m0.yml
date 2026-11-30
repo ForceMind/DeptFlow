@@ -99,11 +99,22 @@ jobs:
           else
             export APP_ORIGIN=https://deptflow.example.test
           fi
-          bash scripts/deploy.sh "${options[@]}"
+          if [[ "$DEPLOYMENT_MODE" == https-proxy && "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_NAME" == dev ]]; then
+            installer="$RUNNER_TEMP/deptflow-install-online.sh"
+            destination="$RUNNER_TEMP/deptflow-online"
+            curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 --connect-timeout 15 --max-time 60 \
+              "https://raw.githubusercontent.com/ForceMind/DeptFlow/$GITHUB_SHA/install-online.sh" -o "$installer"
+            cmp install-online.sh "$installer"
+            bash <(cat "$installer") --directory "$destination" --revision "$GITHUB_SHA"
+            printf 'DEPLOY_TEST_DIRECTORY=%s\n' "$destination" >> "$GITHUB_ENV"
+          else
+            bash scripts/deploy.sh "${options[@]}"
+          fi
       - name: Verify login, runtime grants and repeat deployment
         env:
           DEPLOYMENT_MODE: ${{ matrix.mode }}
         run: |
+          cd -- "${DEPLOY_TEST_DIRECTORY:-$GITHUB_WORKSPACE}"
           if [[ "$DEPLOYMENT_MODE" == loopback ]]; then
             node scripts/deploy-smoke.mjs
             env -u ACCOUNT_PASSWORD bash scripts/deploy.sh --ci-loopback
