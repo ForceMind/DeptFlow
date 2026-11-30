@@ -1,6 +1,6 @@
 # DeptFlow 架构设计
 
-状态：M0 设计基线；本文描述目标设计，不代表认证、数据库、AI 或部署已经实现。实际建设状态以 [实施计划](IMPLEMENTATION_PLAN.md) 为准。
+M0 原型采用 Next.js App Router、React 与严格 TypeScript。工作台持有当前标签页的示例状态，计划与周报模块通过纯函数生成下一状态。驾驶舱、项目、团队及报告从同一组任务和交付中读取数据。蓝紫主题使用原生 CSS 变量。后文为完整产品目标；认证、服务端权限和 PostgreSQL 在 M1 接入。进度见[实施计划](IMPLEMENTATION_PLAN.md)。
 
 ## 产品边界与技术选择
 

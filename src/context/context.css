@@ -1,0 +1,219 @@
+.context-page {
+  display: grid;
+  gap: 20px;
+}
+.context-layout {
+  display: grid;
+  grid-template-columns: minmax(220px, 300px) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.context-main {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.context-list,
+.context-section {
+  padding: 22px;
+}
+.context-list h2,
+.context-section h2,
+.context-summary h2 {
+  margin: 0 0 12px;
+  font-size: 19px;
+}
+.context-choice,
+.context-risk-choice,
+.context-source {
+  font: inherit;
+  color: var(--ink);
+  cursor: pointer;
+  text-align: left;
+}
+.context-choice,
+.context-risk-choice {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  padding: 12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-radius: 6px;
+}
+.context-choice > .muted {
+  margin-left: auto;
+}
+.context-choice.is-active,
+.context-risk-choice.is-active {
+  background: var(--tint);
+  color: var(--accent);
+}
+.context-avatar {
+  display: grid;
+  place-items: center;
+  flex: 0 0 34px;
+  height: 34px;
+  background: #e8e0fa;
+  color: #59449b;
+  border-radius: 8px;
+  font-weight: 700;
+}
+.context-summary {
+  padding: 22px;
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+.context-stat {
+  display: grid;
+  align-content: center;
+  gap: 6px;
+  text-align: right;
+}
+.context-stat strong {
+  font-size: 22px;
+}
+.context-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+.context-heading p,
+.context-summary p {
+  margin: 0;
+}
+.context-section table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+.context-section th,
+.context-section td {
+  padding: 12px 10px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+.context-section th {
+  color: var(--muted);
+  font-size: 13px;
+}
+.context-link {
+  border: 0;
+  padding: 0;
+  color: var(--accent);
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+.context-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.context-risk-choice {
+  align-items: flex-start;
+}
+.context-risk-choice strong,
+.context-risk-choice small {
+  display: block;
+}
+.context-risk-choice small {
+  margin-top: 6px;
+  color: var(--muted);
+}
+.context-kind {
+  display: inline-block;
+  flex-shrink: 0;
+  border-radius: 4px;
+  padding: 3px 7px;
+  font-size: 12px;
+  background: #fff1d8;
+  color: #835415;
+}
+.context-kind.problem {
+  background: #fbeae7;
+  color: #9d433c;
+}
+.context-details {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+  margin: 24px 0;
+}
+.context-details dt {
+  color: var(--muted);
+  font-size: 13px;
+  margin-bottom: 6px;
+}
+.context-details dd {
+  margin: 0;
+}
+.context-validation {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+.context-validation label {
+  display: block;
+  margin-bottom: 8px;
+  font-weight: 600;
+}
+.context-validation textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 85px;
+  padding: 10px;
+  margin-bottom: 12px;
+  font: inherit;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  resize: vertical;
+}
+.context-ai {
+  border-left: 3px solid var(--violet);
+}
+.context-sources {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+}
+.context-source {
+  display: grid;
+  gap: 8px;
+  background: var(--canvas);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 15px;
+}
+.context-source span {
+  color: var(--muted);
+  font-size: 13px;
+}
+.context-choice:focus-visible,
+.context-risk-choice:focus-visible,
+.context-link:focus-visible,
+.context-source:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+@media (max-width: 760px) {
+  .context-layout,
+  .context-sources {
+    grid-template-columns: 1fr;
+  }
+  .context-details {
+    grid-template-columns: 1fr;
+  }
+  .context-summary {
+    flex-wrap: wrap;
+  }
+  .context-stat {
+    text-align: left;
+  }
+}

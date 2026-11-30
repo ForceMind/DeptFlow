@@ -1,0 +1,271 @@
+.planning-page {
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+}
+.planning-page h1,
+.planning-page h2,
+.planning-page h3,
+.planning-page p {
+  margin-top: 0;
+}
+.planning-page h2 {
+  font-size: 19px;
+}
+.planning-page h3 {
+  font-size: 15px;
+}
+.planning-page label {
+  display: grid;
+  gap: 7px;
+  font-size: 13px;
+}
+.planning-page input:not([type="checkbox"]),
+.planning-page select,
+.planning-page textarea {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--line, #d8e0f1);
+  background: var(--panel, #fff);
+  color: inherit;
+  font: inherit;
+  padding: 9px 10px;
+  border-radius: 5px;
+}
+.planning-page textarea {
+  resize: vertical;
+}
+.planning-page button,
+.planning-page input,
+.planning-page select {
+  min-height: 40px;
+}
+.planning-page :focus-visible {
+  outline: 2px solid var(--accent, #315bcd);
+  outline-offset: 3px;
+}
+.planning-page button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.planning-section {
+  padding: 22px;
+  min-width: 0;
+}
+.planning-section-head,
+.planning-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+.planning-section-head p {
+  margin-bottom: 0;
+}
+.planning-reference,
+.planning-filters,
+.planning-status-controls,
+.planning-tabs,
+.planning-history-row {
+  display: flex;
+  gap: 12px;
+  align-items: end;
+  flex-wrap: wrap;
+}
+.planning-reference {
+  margin: 18px 0;
+}
+.planning-reference label {
+  flex: 1;
+  max-width: 540px;
+}
+.planning-tabs {
+  border-bottom: 1px solid var(--line, #d8e0f1);
+  padding-bottom: 12px;
+}
+.planning-filters label {
+  min-width: 180px;
+}
+.planning-filters > span {
+  margin: auto 0;
+}
+.planning-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 14px;
+}
+.planning-table th {
+  color: var(--muted, #53617f);
+  font-weight: 500;
+  background: var(--canvas, #f3f6ff);
+}
+.planning-table th,
+.planning-table td {
+  border-bottom: 1px solid var(--line, #d8e0f1);
+  padding: 13px 10px;
+  vertical-align: top;
+}
+.planning-table th:first-child,
+.planning-table td:first-child {
+  min-width: 210px;
+}
+.planning-table input,
+.planning-table textarea {
+  min-width: 145px !important;
+}
+.planning-table small {
+  display: block;
+  margin: 7px 0;
+  line-height: 1.6;
+}
+.planning-table p {
+  margin: 0 0 6px;
+}
+.planning-footer {
+  margin: 16px 0 0;
+}
+.planning-danger {
+  color: var(--danger, #9d433c);
+}
+.planning-accent {
+  color: var(--accent, #315bcd);
+}
+.planning-board {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(180px, 1fr));
+  gap: 14px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  align-items: start;
+}
+.planning-column {
+  background: var(--canvas, #f3f6ff);
+  border: 1px solid var(--line, #d8e0f1);
+  border-radius: 7px;
+  min-height: 150px;
+  padding: 12px;
+}
+.planning-column h2 {
+  display: flex;
+  justify-content: space-between;
+  font-size: 14px;
+  margin-bottom: 14px;
+}
+.planning-card {
+  display: grid;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  background: var(--panel, #fff);
+  color: inherit;
+  border: 1px solid var(--line, #d8e0f1);
+  border-radius: 5px;
+  padding: 14px;
+  font: inherit;
+  cursor: pointer;
+  margin-bottom: 10px;
+  line-height: 1.5;
+}
+.planning-card.selected {
+  border-color: var(--accent, #315bcd);
+  box-shadow: inset 3px 0 0 var(--accent, #315bcd);
+}
+.planning-card small {
+  font-size: 12px;
+}
+.planning-card > span:last-of-type {
+  font-size: 12px;
+}
+.planning-card .badge {
+  width: fit-content;
+}
+.planning-detail-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 24px;
+}
+.planning-task-links {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+}
+.planning-status-controls {
+  border-block: 1px solid var(--line, #d8e0f1);
+  padding: 16px 0;
+  margin: 16px 0;
+}
+.planning-status-controls label {
+  min-width: 180px;
+  flex: 1;
+}
+.planning-date {
+  max-width: 420px;
+  margin: 20px 0;
+}
+.planning-delivery-form,
+.planning-review {
+  display: grid;
+  gap: 14px;
+  max-width: 760px;
+  padding: 18px 0;
+}
+.planning-delivery-form > button {
+  justify-self: start;
+}
+.planning-checkbox {
+  display: flex !important;
+  align-items: center;
+  gap: 10px !important;
+}
+.planning-checkbox input {
+  min-height: 20px;
+  width: 20px;
+}
+.planning-submissions {
+  margin-top: 22px;
+  border-top: 1px solid var(--line, #d8e0f1);
+  padding-top: 20px;
+}
+.planning-submission {
+  padding: 15px 0;
+  border-bottom: 1px solid var(--line, #d8e0f1);
+  overflow-wrap: anywhere;
+}
+.planning-submission .planning-section-head {
+  margin-bottom: 8px;
+}
+.planning-history-row {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line, #d8e0f1);
+  align-items: center;
+}
+@media (max-width: 760px) {
+  .planning-section {
+    padding: 16px;
+  }
+  .planning-detail-grid {
+    grid-template-columns: 1fr;
+  }
+  .planning-task-links {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .planning-reference label {
+    width: 100%;
+    flex-basis: 100%;
+  }
+  .planning-board {
+    grid-template-columns: repeat(5, 220px);
+  }
+  .planning-page button,
+  .planning-page input,
+  .planning-page select {
+    min-height: 44px;
+  }
+  .planning-section-head {
+    align-items: start;
+  }
+}
