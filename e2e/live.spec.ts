@@ -50,16 +50,27 @@ test.describe("真实工作台", () => {
     };
     await page.goto("/");
     await page.getByLabel("邮箱").fill(email);
+    await page.getByLabel("密码").fill("incorrect-test-password");
+    await page.getByRole("button", { name: "登录", exact: true }).click();
+    await expect(page.getByRole("alert")).toContainText("邮箱或密码不正确");
     await page.getByLabel("密码").fill(password);
     await page.getByRole("button", { name: "登录", exact: true }).click();
     await expect(
       page.getByRole("heading", { name: "工作空间", exact: true }),
     ).toBeVisible();
     await create("工作空间", "验收空间");
+    await page
+      .getByRole("navigation", { name: "层级导航" })
+      .getByRole("button", { name: "工作空间", exact: true })
+      .click();
     await enter(page, "验收空间");
     await create("项目", "验收项目");
     await enter(page, "验收项目");
     await create("任务", "验收任务");
+    const taskRow = page.getByRole("row").filter({ hasText: "验收任务" });
+    await taskRow.getByRole("button", { name: "详情" }).click();
+    await expect(page.getByRole("heading", { name: "验收任务" })).toBeVisible();
+    await expect(taskRow).toBeVisible();
     await page
       .getByRole("row")
       .filter({ hasText: "验收任务" })

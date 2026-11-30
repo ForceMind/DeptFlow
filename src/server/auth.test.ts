@@ -46,15 +46,17 @@ describe("安全会话和显式开发 HTTP", () => {
   });
   it("只有显式配置的回环来源可用 HTTP，包括生产构建本地测试", () => {
     vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("APP_ORIGIN", "");
     vi.stubEnv("SESSION_ALLOW_INSECURE_LOOPBACK", "true");
     expect(insecureLoopbackAllowed(request("http://127.0.0.1:3100"))).toBe(
       false,
     );
     vi.stubEnv("APP_ORIGIN", "http://127.0.0.1:3100");
     // Next.js can normalize the internal URL to localhost while preserving Host.
-    expect(insecureLoopbackAllowed(new Request("http://localhost:3100/api/session", {
+    const normalized = new Request("http://localhost:3100/api/session", {
       headers: { host: "127.0.0.1:3100", origin: "http://127.0.0.1:3100" },
-    }))).toBe(true);
+    });
+    expect(insecureLoopbackAllowed(normalized)).toBe(true);
     expect(insecureLoopbackAllowed(request("http://127.0.0.1:3100"))).toBe(
       true,
     );

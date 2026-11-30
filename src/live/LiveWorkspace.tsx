@@ -177,7 +177,7 @@ export default function LiveWorkspace() {
       applySession(result);
       setPassword("");
     } catch (e) {
-      handleError(e);
+      setError(errorText(e));
     } finally {
       setBusy(false);
     }
@@ -204,6 +204,10 @@ export default function LiveWorkspace() {
     }
   }
   function go(next: Level) {
+    if (next === level) {
+      reload();
+      return;
+    }
     invalidate();
     resetView();
     setItems([]);
@@ -223,6 +227,10 @@ export default function LiveWorkspace() {
     setLevel("workspace");
   }
   function enter(row: Row) {
+    if (level === "task") {
+      void openDetail(row);
+      return;
+    }
     invalidate();
     resetView();
     setItems([]);
@@ -233,7 +241,7 @@ export default function LiveWorkspace() {
     } else if (level === "project") {
       setProject(row);
       setLevel("task");
-    } else void openDetail(row);
+    }
   }
   async function openDetail(row: Row, edit = false) {
     const token = ++epoch.current;
@@ -427,11 +435,7 @@ export default function LiveWorkspace() {
           <button
             className={level === "task" ? "active" : ""}
             disabled={!project}
-            onClick={() => {
-              invalidate();
-              resetView();
-              setLevel("task");
-            }}
+            onClick={() => go("task")}
           >
             任务
           </button>
