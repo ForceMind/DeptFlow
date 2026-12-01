@@ -121,7 +121,7 @@ jobs:
           neighbor=$(docker run -d --label com.docker.compose.project=deptflow-foreign-fixture \
             -p 127.0.0.1:3000:3000 node:22-bookworm-slim node -e \
             'require("node:http").createServer((_,r)=>r.end("neighbor-online")).listen(3000,"0.0.0.0")')
-          curl --retry 10 --retry-connrefused -fsS http://127.0.0.1:3000/ | grep -qx neighbor-online
+          curl --retry 10 --retry-all-errors --retry-delay 1 --connect-timeout 2 --max-time 5 -fsS http://127.0.0.1:3000/ | grep -qx neighbor-online
           printf 'NEIGHBOR_CONTAINER=%s\n' "$neighbor" >> "$GITHUB_ENV"
           if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_NAME" == dev ]]; then
             installer="$RUNNER_TEMP/deptflow-install-online.sh"
@@ -175,7 +175,7 @@ jobs:
               exit 1
             fi
             grep -Eqi 'address already in use|port is already allocated|failed to bind' "$RUNNER_TEMP/occupied-deploy.log"
-            curl -fsS "http://127.0.0.1:$saved_port/" | grep -qx occupied-port
+            curl --retry 10 --retry-all-errors --retry-delay 1 --connect-timeout 2 --max-time 5 -fsS "http://127.0.0.1:$saved_port/" | grep -qx occupied-port
             [[ "$(docker inspect -f '{{.State.Running}}' "$occupied")" == true ]]
             [[ "$(docker inspect -f '{{.State.Running}}' "$NEIGHBOR_CONTAINER")" == true ]]
             curl -fsS http://127.0.0.1:3000/ | grep -qx neighbor-online

@@ -1,5 +1,5 @@
 import { lookup } from "node:dns/promises";
-import { request as httpsRequest } from "node:https";
+import { request as httpsRequest, type RequestOptions } from "node:https";
 import { isIP } from "node:net";
 import { HttpError } from "../http";
 
@@ -69,11 +69,13 @@ export async function publicHttpsPost(url: URL, init: RequestInit, resolver?: Ad
   const selected = addresses[0];
   return new Promise<Response>((resolve, reject) => {
     const headers = Object.fromEntries(new Headers(init.headers).entries());
-    const req = httpsRequest(url, {
+    const options: RequestOptions & { autoSelectFamily: false } = {
       method: "POST", headers, agent: false, family: selected.family, autoSelectFamily: false,
       lookup: (_hostname, _options, callback) => callback(null, selected.address, selected.family),
       signal: init.signal ?? undefined,
-    }, (response) => {
+      rejectUnauthorized: true,
+    };
+    const req = httpsRequest(url, options, (response) => {
       const chunks: Buffer[] = [];
       let bytes = 0;
       if (!response.statusCode || response.statusCode < 200 || response.statusCode >= 300) {

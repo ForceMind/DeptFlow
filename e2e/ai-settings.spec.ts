@@ -41,7 +41,8 @@ test("管理员保存兼容服务、保留密钥和确认清除", async ({ page 
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "确认清除密钥", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: /版本.*3/ })).toBeVisible();
-  await expect(clear).toHaveCount(0);
+  await expect(page.getByText("密钥未设置", { exact: true })).toBeVisible();
+  await expect(clear).toBeDisabled();
   await key.fill("replacement-key-only-for-ci");
   await save.click();
   await expect(page.getByRole("status").filter({ hasText: /版本.*4/ })).toBeVisible();
