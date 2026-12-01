@@ -4,7 +4,8 @@ import { z } from "zod";
 import { transaction } from "../db";
 import { HttpError, readJson } from "../http";
 import { planWeek } from "./plans";
-import { analysisConfig, analysisPromptVersion, analysisProvider, extractReport } from "./report-analysis-provider";
+import { analysisEndpoint, analysisPromptVersion, analysisProvider, extractReport } from "./report-analysis-provider";
+import { resolvedAiSettings } from "./ai-settings";
 import { orgRole, workspaceAccess } from "./service";
 import { validId, version } from "./validation";
 
@@ -18,7 +19,7 @@ const decisionInput = z.object({
 }).strict().refine((value) => value.decision === "confirmed"
   ? value.taskId !== null && value.taskVersion !== null
   : value.taskId === null && value.taskVersion === null);
-type Policy = { id: string; version: number; enabled: boolean; provider: string; model: string; authorizedBy: string; createdAt: Date };
+type Policy = { id: string; version: number; enabled: boolean; provider: string; model: string; authorizedBy: string; createdAt: Date; settingsFingerprint: string | null };
 type Task = { id: string; name: string; version: number; projectId: string; projectName: string };
 type Decision = { id: string; version: number; decision: "confirmed" | "deferred"; taskId: string | null; taskName: string | null; taskVersion: number | null; decidedBy: string; createdAt: Date };
 type Item = { id: string; summary: string; evidence: string; ordinal: number; decision: Decision | null; history: Decision[] };
@@ -34,14 +35,19 @@ async function authorize(db: PoolClient, org: string, workspace: string, actor: 
 }
 async function policy(db: PoolClient, org: string): Promise<Policy | null> {
   return (await db.query<Policy>(`SELECT id,version,enabled,provider,model,authorized_by AS "authorizedBy",
-    created_at AS "createdAt" FROM report_ai_policies WHERE organization_id=$1 ORDER BY version DESC LIMIT 1`, [org])).rows[0] ?? null;
+    created_at AS "createdAt",settings_fingerprint AS "settingsFingerprint" FROM report_ai_policies WHERE organization_id=$1 ORDER BY version DESC LIMIT 1`, [org])).rows[0] ?? null;
 }
-function publicConfig(current: Policy | null) {
-  const configured = analysisConfig();
+function publicConfig(current: Policy | null, settings: Awaited<ReturnType<typeof resolvedAiSettings>>) {
+  const configured = settings.config;
+  const provider = configured ? analysisEndpoint(configured) : analysisProvider;
+  const matchingFingerprint = current?.settingsFingerprint === settings.fingerprint
+    || (current?.settingsFingerprint == null && settings.visible.source === "environment");
+  const visiblePolicy = current ? { id: current.id, version: current.version, enabled: current.enabled,
+    provider: current.provider, model: current.model, authorizedBy: current.authorizedBy, createdAt: current.createdAt } : null;
   return {
-    configured: Boolean(configured), provider: analysisProvider, model: configured?.model ?? null,
-    enabled: Boolean(configured && current?.enabled && current.model === configured.model && current.provider === analysisProvider),
-    policy: current,
+    configured: Boolean(configured), provider, model: configured?.model ?? null,
+    enabled: Boolean(configured && current?.enabled && current.model === configured.model && current.provider === provider && matchingFingerprint),
+    policy: visiblePolicy,
   };
 }
 async function source(db: PoolClient, scope: string[]) {
@@ -78,7 +84,7 @@ async function readAnalysis(db: PoolClient, scope: string[]) {
     });
     return { ...item, evidenceOffset: original.body.indexOf(item.evidence), history, decision: history[0] ?? null, candidates };
   });
-  return { config: publicConfig(current), source: original, run, items, tasks };
+  return { config: publicConfig(current, await resolvedAiSettings(db, scope[0])), source: original, run, items, tasks };
 }
 
 export async function reportAnalysis(request: Request, actor: string, org: string, path: string[]) {
@@ -102,15 +108,16 @@ export async function reportAnalysis(request: Request, actor: string, org: strin
         await authorize(db, org, workspace, actor, true);
         const original = await source(db, scope);
         const current = await policy(db, org);
-        const config = analysisConfig();
-        if (!config || !publicConfig(current).enabled) throw new HttpError(409, "AI 提取默认关闭，请先配置服务并由组织管理员明确授权当前模型。");
+        const settings = await resolvedAiSettings(db, org);
+        const config = settings.config;
+        if (!config || !publicConfig(current, settings).enabled) throw new HttpError(409, "AI 提取默认关闭，请先配置服务并由组织管理员明确授权当前模型。");
         const run = await existingRun(db, scope);
         if (!run) {
           if (extracting.has(extractionKey)) throw new HttpError(409, "该原文正在提取，请稍后刷新；不会重复发起调用。");
           extracting.add(extractionKey);
           reserved = true;
         }
-        return { original, current: current!, config, existing: Boolean(run) };
+        return { original, current: current!, config, fingerprint: settings.fingerprint, existing: Boolean(run) };
       });
       if (prepared.existing) return transaction(async (db) => {
         await authorize(db, org, workspace, actor, false);
@@ -121,12 +128,13 @@ export async function reportAnalysis(request: Request, actor: string, org: strin
         await authorize(db, org, workspace, actor, true);
         await source(db, scope);
         const current = await policy(db, org);
-        if (current?.id !== prepared.current.id || !publicConfig(current).enabled)
+        const settings = await resolvedAiSettings(db, org);
+        if (current?.id !== prepared.current.id || settings.fingerprint !== prepared.fingerprint || !publicConfig(current, settings).enabled)
           throw new HttpError(409, "组织授权或模型已变化，分析结果未保存，请重新核对。");
         if (!(await existingRun(db, scope))) {
           const runId = randomUUID();
           await db.query(`INSERT INTO report_analysis_runs(id,organization_id,workspace_id,week_start,report_id,policy_id,provider,model,created_by,prompt_version)
-            VALUES($5,$1,$2,$3,$4,$6,$7,$8,$9,$10)`, [...scope, runId, current.id, analysisProvider, prepared.config.model, actor, analysisPromptVersion]);
+            VALUES($5,$1,$2,$3,$4,$6,$7,$8,$9,$10)`, [...scope, runId, current.id, analysisEndpoint(prepared.config), prepared.config.model, actor, analysisPromptVersion]);
           for (const [index, item] of items.entries()) await db.query(`INSERT INTO report_analysis_items
             (id,organization_id,workspace_id,week_start,report_id,run_id,ordinal,summary,evidence)
             VALUES($5,$1,$2,$3,$4,$6,$7,$8,$9)`, [...scope, randomUUID(), runId, index + 1, item.summary, item.evidence]);
@@ -141,13 +149,16 @@ export async function reportAnalysis(request: Request, actor: string, org: strin
     await source(db, scope);
     if (input) {
       const current = await policy(db, org);
-      const config = analysisConfig();
+      const settings = await resolvedAiSettings(db, org);
+      const config = settings.config;
       if (input.action === "authorize" && !config) throw new HttpError(409, "服务尚未配置 API key 和模型；AI 保持关闭。");
       const model = config?.model ?? current?.model ?? "unconfigured";
+      const provider = config ? analysisEndpoint(config) : current?.provider ?? analysisProvider;
       const enabled = input.action === "authorize";
-      if (!current || current.enabled !== enabled || current.model !== model) await db.query(`INSERT INTO report_ai_policies
-        (id,organization_id,version,enabled,provider,model,authorized_by) VALUES($1,$2,$3,$4,$5,$6,$7)`,
-      [randomUUID(), org, (current?.version ?? 0) + 1, enabled, analysisProvider, model, actor]);
+      if (!current || current.enabled !== enabled || current.model !== model || current.provider !== provider
+        || current.settingsFingerprint !== settings.fingerprint) await db.query(`INSERT INTO report_ai_policies
+        (id,organization_id,version,enabled,provider,model,authorized_by,settings_fingerprint) VALUES($1,$2,$3,$4,$5,$6,$7,$8)`,
+      [randomUUID(), org, (current?.version ?? 0) + 1, enabled, provider, model, actor, settings.fingerprint]);
     }
     if (decided) {
       const item = (await db.query(`SELECT id FROM report_analysis_items WHERE organization_id=$1 AND workspace_id=$2

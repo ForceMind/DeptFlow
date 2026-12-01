@@ -30,6 +30,16 @@ describe("AI 提取 provider：只使用模拟 fetch，不发出付费调用", (
     expect(Object.keys(payload).sort()).toEqual(["messages", "model", "response_format", "store"]);
   });
 
+  it("自定义 Base URL 使用独立受控 transport，路径追加 chat/completions", async () => {
+    const fetcher = vi.fn<typeof fetch>();
+    const transport = vi.fn().mockResolvedValue(response({ items: [{ summary: "交付", evidence: "完成交付" }] }));
+    await expect(extractReport("完成交付", { ...config, baseUrl: "https://gateway.example.com/v1/" }, fetcher, transport))
+      .resolves.toEqual([{ summary: "交付", evidence: "完成交付" }]);
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(transport.mock.calls[0][0].href).toBe("https://gateway.example.com/v1/chat/completions");
+    expect(transport.mock.calls[0][1]).toMatchObject({ method: "POST", redirect: "error", headers: { Authorization: "Bearer unit-test-key" } });
+  });
+
   it.each([
     { items: [{ summary: "不存在", evidence: "原文没有这个句子" }] },
     { items: [{ summary: "", evidence: "原文" }] },

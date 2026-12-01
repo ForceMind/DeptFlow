@@ -16,6 +16,7 @@ export default defineConfig({
     env: aiFixture ? {
       DEPTFLOW_OPENAI_API_KEY: "deptflow-ci-fixture",
       DEPTFLOW_OPENAI_MODEL: "gpt-4.1-mini",
+      DEPTFLOW_AI_ENCRYPTION_KEY: "52".repeat(32),
       NODE_OPTIONS: [process.env.NODE_OPTIONS, "--import=" + new URL("./e2e/fixtures/openai.mjs", import.meta.url).href]
         .filter(Boolean).join(" "),
     } : {},

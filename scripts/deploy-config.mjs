@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
+import { parseState, saveState, validPort } from "./deploy-state.mjs";
 
 const file = "/state/deploy.env";
 const ci = process.argv.includes("--ci-loopback");
@@ -17,10 +18,19 @@ try {
   try { existing = await readFile(file, "utf8"); }
   catch (error) { if (error.code !== "ENOENT") throw error; }
   if (existing !== undefined) {
-    const saved = Object.fromEntries(existing.trim().split("\n").map((line) => {
-      const index = line.indexOf("=");
-      return [line.slice(0, index), line.slice(index + 1)];
-    }));
+    const saved = parseState(existing);
+    if (saved.APP_PORT && !validPort(saved.APP_PORT)) throw new Error("已有 APP_PORT 无效。");
+    if (saved.DEPLOY_CHECKOUT_ID && saved.DEPLOY_CHECKOUT_ID !== process.env.DEPLOY_CHECKOUT_ID)
+      throw new Error("部署配置属于其他 checkout；已停止。");
+    if (process.argv.includes("--save-port")) {
+      const port = process.env.DEPLOY_SELECTED_PORT;
+      if (!validPort(port) || (saved.APP_PORT && saved.APP_PORT !== port))
+        throw new Error("实际端口与已有配置冲突；已停止，未改用其他端口。");
+      saved.APP_PORT = port;
+      await saveState(file, saved);
+      console.log(`部署上游端口已保存：127.0.0.1:${port}`);
+      process.exit(0);
+    }
     originValid(saved.APP_ORIGIN, saved.APP_PORT);
     const inputs = {
       APP_ORIGIN: process.env.APP_ORIGIN,
@@ -33,10 +43,18 @@ try {
     };
     for (const [key, value] of Object.entries(inputs))
       if (value && value !== saved[key]) throw new Error(`已有配置 ${key} 与本次输入不同；为避免覆盖部署，已停止。`);
-    console.log("沿用已有部署配置；未生成或轮换凭据。");
+    saved.DEPLOY_CHECKOUT_ID ||= process.env.DEPLOY_CHECKOUT_ID;
+    saved.DEPTFLOW_AI_ENCRYPTION_KEY ||= randomBytes(32).toString("hex");
+    if (!/^[0-9a-f]{64}$/.test(saved.DEPTFLOW_AI_ENCRYPTION_KEY)) throw new Error("已有 AI 加密密钥格式无效。");
+    if (!/^[0-9a-f]{64}$/.test(saved.DEPLOY_CHECKOUT_ID)) throw new Error("缺少 checkout 标识。");
+    await saveState(file, saved);
+    console.log("沿用已有部署配置；保留数据库凭据与现有 AI 密钥，仅补齐缺失的部署元数据。");
   } else {
-    const port = process.env.APP_PORT || "3000";
-    if (!/^\d+$/.test(port) || Number(port) < 1024 || Number(port) > 65535)
+    if (process.argv.includes("--save-port")) throw new Error("端口保存前须先创建部署配置。");
+    // Production leaves published=0 for Docker's atomic allocation. The CI-only
+    // HTTP origin already fixes its own port and remains backward compatible.
+    const port = process.env.APP_PORT || (ci ? new URL(process.env.APP_ORIGIN).port : "");
+    if ((port && !validPort(port)) || (ci && !port))
       throw new Error("APP_PORT 须为 1024–65535。");
     const origin = process.env.APP_ORIGIN;
     originValid(origin, port);
@@ -50,12 +68,15 @@ try {
     };
     const migrationPassword = randomBytes(32).toString("hex");
     const appPassword = randomBytes(32).toString("hex");
-    const project = process.env.DEPLOY_PROJECT || "deptflow";
-    const image = process.env.DEPLOY_IMAGE || "deptflow:local";
+    const checkout = process.env.DEPLOY_CHECKOUT_ID;
+    if (!/^[0-9a-f]{64}$/.test(checkout)) throw new Error("缺少 checkout 标识。");
+    const project = process.env.DEPLOY_PROJECT || `deptflow-${checkout.slice(0, 12)}`;
+    const image = process.env.DEPLOY_IMAGE || `deptflow-${checkout.slice(0, 12)}:local`;
     if (!/^[a-z0-9][a-z0-9_-]*$/.test(project) || !/^[a-zA-Z0-9][a-zA-Z0-9/_.:-]*$/.test(image))
       throw new Error("DEPLOY_PROJECT 或 DEPLOY_IMAGE 格式无效。");
     const values = {
-      DEPLOY_PROJECT: project, DEPLOY_IMAGE: image, APP_PORT: port, APP_ORIGIN: origin,
+      DEPLOY_PROJECT: project, DEPLOY_IMAGE: image, DEPLOY_CHECKOUT_ID: checkout, APP_PORT: port, APP_ORIGIN: origin,
+      DEPTFLOW_AI_ENCRYPTION_KEY: randomBytes(32).toString("hex"),
       SESSION_ALLOW_INSECURE_LOOPBACK: ci ? "true" : "false",
       TRUST_HTTPS_PROXY: ci ? "false" : "true",
       POSTGRES_PASSWORD: randomBytes(32).toString("hex"),
@@ -65,7 +86,7 @@ try {
       ADMIN_EMAIL_B64: Buffer.from(email).toString("base64"),
       ADMIN_NAME_B64: encodeName("ADMIN_NAME"), ORGANIZATION_NAME_B64: encodeName("ORGANIZATION_NAME"),
     };
-    await writeFile(file, Object.entries(values).map(([key, value]) => `${key}=${value}\n`).join(""), { flag: "wx", mode: 0o600 });
+    await saveState(file, values);
     console.log("部署配置已创建（0600）；数据库凭据未输出。");
   }
 } catch (error) {

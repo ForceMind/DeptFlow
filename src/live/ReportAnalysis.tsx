@@ -72,10 +72,10 @@ export function ReportAnalysis({ workspaceUrl, week, reportId, onDecision }: {
     {loading ? <p role="status">正在读取分析与人工决定…</p> : data ? <>
       <p className="live-muted">AI 默认关闭。授权仅适用于当前组织和指定模型；提取需手动触发。候选关系由名称匹配产生，均需人工核对，确认不会修改任务。</p>
       <p>当前状态：{data.config.enabled ? "已授权" : "已关闭"} · 模型：{data.config.model ?? "尚未配置"}</p>
-      {!data.config.configured && <p className="live-muted">请由服务器管理员配置服务密钥和模型，再由组织管理员授权。</p>}
+      {!data.config.configured && <p className="live-muted">请在侧栏的“AI 配置”中设置地址、模型和密钥，再回到当前周报授权。</p>}
       {data.config.policy?.enabled && !data.config.enabled && <p className="live-muted">当前服务配置与原授权不匹配，请重新核对并授权。</p>}
       {!data.config.enabled && data.config.configured && <div className="live-form">
-        <p className="live-muted">授权后，本组织管理员可把选中的原文版本正文发送至 OpenAI（{data.config.provider}），模型 {data.config.model}。调用可能产生服务费用；正文内已有的个人信息也会随正文发送。候选任务、姓名和邮箱等额外元数据不会附加发送。</p>
+        <p className="live-muted">授权后，本组织管理员可把选中的原文版本正文发送至已配置的服务（{data.config.provider}），模型 {data.config.model}。调用可能产生服务费用；正文内已有的个人信息也会随正文发送。候选任务、姓名和邮箱等额外元数据不会附加发送。</p>
         <label><span><input type="checkbox" checked={consent} disabled={busy} onChange={(event) => setConsent(event.target.checked)} /> 我以组织管理员身份同意以上数据发送范围与当前模型</span></label>
         <button className="live-button live-primary" disabled={busy || !consent} onClick={() => void mutate({ action: "authorize" }, "当前组织与模型已授权；仍需手动触发提取。")}>授权当前模型</button>
       </div>}

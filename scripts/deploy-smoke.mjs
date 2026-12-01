@@ -10,6 +10,9 @@ const saved = Object.fromEntries((await readFile(new URL("../.local/server/deplo
 const origin = saved.APP_ORIGIN;
 const url = new URL(origin);
 const proxy = process.argv.includes("--https-proxy");
+assert.match(saved.APP_PORT, /^\d+$/);
+assert.ok(Number(saved.APP_PORT) >= 1024 && Number(saved.APP_PORT) <= 65535);
+assert.match(saved.DEPTFLOW_AI_ENCRYPTION_KEY, /^[0-9a-f]{64}$/);
 assert.equal(saved.SESSION_ALLOW_INSECURE_LOOPBACK, proxy ? "false" : "true");
 assert.equal(saved.TRUST_HTTPS_PROXY, proxy ? "true" : "false");
 assert.equal(url.protocol, proxy ? "https:" : "http:");

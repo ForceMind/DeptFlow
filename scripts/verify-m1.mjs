@@ -8,6 +8,7 @@ import net from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 import pg from "pg";
 import { verifyPlanAndDelivery, verifyReportAnalysis, verifyReportEditions, verifyReportImports, verifyReports } from "./verify-m2.mjs";
+import { verifyAiSettings } from "./verify-ai-settings.mjs";
 
 const adminUrl = process.env.M1_TEST_ADMIN_URL;
 if (!adminUrl)
@@ -34,6 +35,7 @@ const env = {
   NEXT_TELEMETRY_DISABLED: "1",
   DEPTFLOW_OPENAI_API_KEY: "deptflow-ci-fixture",
   DEPTFLOW_OPENAI_MODEL: "gpt-4.1-mini",
+  DEPTFLOW_AI_ENCRYPTION_KEY: randomBytes(32).toString("hex"),
   NODE_OPTIONS: [process.env.NODE_OPTIONS, "--import=" + new URL("../e2e/fixtures/openai.mjs", import.meta.url).href]
     .filter(Boolean).join(" "),
 };
@@ -774,6 +776,7 @@ try {
   const imported = await verifyReportImports(m2, reportSpace);
   const analysis = await verifyReportAnalysis(m2, reportSpace, imported);
   await verifyReportEditions(m2, reportSpace, imported, analysis);
+  await verifyAiSettings(m2, reportSpace, imported, dbUrl.href);
   account(
     "reset-password",
     ["--email", editor.email],

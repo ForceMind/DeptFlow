@@ -6,12 +6,16 @@ x-application: &application
   networks: [backend]
   security_opt: [no-new-privileges:true]
   cap_drop: [ALL]
+  labels:
+    io.deptflow.checkout: ${DEPLOY_CHECKOUT_ID:?Missing checkout identity}
   mem_limit: 1g
   cpus: 2.0
 
 services:
   db:
     image: postgres:17-bookworm
+    labels:
+      io.deptflow.checkout: ${DEPLOY_CHECKOUT_ID:?Missing checkout identity}
     restart: unless-stopped
     environment:
       POSTGRES_USER: deptflow_admin
@@ -64,10 +68,14 @@ services:
       DEPTFLOW_OPENAI_MODEL: ${DEPTFLOW_OPENAI_MODEL:-}
       SESSION_ALLOW_INSECURE_LOOPBACK: ${SESSION_ALLOW_INSECURE_LOOPBACK:-false}
       TRUST_HTTPS_PROXY: ${TRUST_HTTPS_PROXY:-false}
+      DEPTFLOW_AI_ENCRYPTION_KEY: ${DEPTFLOW_AI_ENCRYPTION_KEY:?Missing AI encryption key}
     depends_on:
       db: { condition: service_healthy }
     ports:
-      - "127.0.0.1:${APP_PORT:-3000}:3000"
+      - target: 3000
+        published: "${APP_PORT:-0}"
+        host_ip: 127.0.0.1
+        protocol: tcp
     healthcheck:
       test: [CMD, node, scripts/deploy-health.mjs]
       interval: 10s
@@ -77,8 +85,14 @@ services:
 
 volumes:
   postgres_data:
+    labels:
+      io.deptflow.checkout: ${DEPLOY_CHECKOUT_ID:?Missing checkout identity}
 
 networks:
   backend:
     internal: true
+    labels:
+      io.deptflow.checkout: ${DEPLOY_CHECKOUT_ID:?Missing checkout identity}
   frontend:
+    labels:
+      io.deptflow.checkout: ${DEPLOY_CHECKOUT_ID:?Missing checkout identity}

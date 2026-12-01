@@ -1,9 +1,13 @@
 import { z } from "zod";
 import { HttpError } from "../http";
+import { normalizeBaseUrl, publicHttpsPost } from "./ai-egress";
 
 export const analysisProvider = "https://api.openai.com/v1/chat/completions";
 export const analysisPromptVersion = "work-items-v1";
-export type AnalysisConfig = { key: string; model: string };
+export type AnalysisConfig = { key: string; model: string; baseUrl?: string };
+export function analysisEndpoint(config: AnalysisConfig): string {
+  return config.baseUrl ? `${normalizeBaseUrl(config.baseUrl)}/chat/completions` : analysisProvider;
+}
 export function analysisConfig(env: Readonly<Record<string, string | undefined>> = process.env): AnalysisConfig | null {
   const key = env.DEPTFLOW_OPENAI_API_KEY?.trim();
   const model = env.DEPTFLOW_OPENAI_MODEL?.trim();
@@ -19,12 +23,13 @@ const extracted = z.object({
 export type ExtractedItem = z.infer<typeof extracted>["items"][number];
 
 // This function receives only the selected immutable body, never business metadata or task candidates.
-export async function extractReport(body: string, config: AnalysisConfig, fetcher: typeof fetch = fetch): Promise<ExtractedItem[]> {
+export async function extractReport(body: string, config: AnalysisConfig, fetcher: typeof fetch = fetch,
+  customTransport: typeof publicHttpsPost = publicHttpsPost): Promise<ExtractedItem[]> {
   if (body.length < 1 || body.length > 6000) throw new HttpError(400, "原文长度无效。");
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 20000);
   try {
-    const response = await fetcher(analysisProvider, {
+    const init: RequestInit = {
       method: "POST", redirect: "error", signal: controller.signal,
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${config.key}` },
       body: JSON.stringify({
@@ -34,7 +39,11 @@ export async function extractReport(body: string, config: AnalysisConfig, fetche
           { role: "user", content: body },
         ],
       }),
-    });
+    };
+    const endpoint = analysisEndpoint(config);
+    const response = config.baseUrl
+      ? await customTransport(new URL(endpoint), init)
+      : await fetcher(endpoint, init);
     if (!response.ok || !response.body) {
       await response.body?.cancel();
       throw new HttpError(502, "AI 服务未成功返回，请稍后重试；尚未保存分析。");

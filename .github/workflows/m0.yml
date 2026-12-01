@@ -67,10 +67,12 @@ jobs:
             (SELECT md5(string_agg(row_to_json(policy)::text, ',' ORDER BY policy.id)) FROM report_ai_policies policy),
             (SELECT md5(string_agg(row_to_json(runs)::text, ',' ORDER BY runs.id)) FROM report_analysis_runs runs),
             (SELECT md5(string_agg(row_to_json(items)::text, ',' ORDER BY items.id)) FROM report_analysis_items items),
-            (SELECT md5(string_agg(row_to_json(d)::text, ',' ORDER BY d.id)) FROM report_analysis_decisions d)"
+            (SELECT md5(string_agg(row_to_json(d)::text, ',' ORDER BY d.id)) FROM report_analysis_decisions d),
+            (SELECT md5(string_agg(row_to_json(cfg)::text, ',' ORDER BY cfg.organization_id,cfg.revision)) FROM organization_ai_settings cfg),
+            (SELECT md5(string_agg(row_to_json(secret)::text, ',' ORDER BY secret.organization_id)) FROM organization_ai_secrets secret)"
           original_history=$(docker exec "$PG_CONTAINER" psql -XAt -U postgres -d deptflow_ci -c "$history")
           restored_history=$(docker exec "$PG_CONTAINER" psql -XAt -U postgres -d deptflow_restored -c "$history")
-          [[ "$restored_history" =~ ^[0-9a-f]{32}(\|[0-9a-f]{32}){11}$ ]]
+          [[ "$restored_history" =~ ^[0-9a-f]{32}(\|[0-9a-f]{32}){13}$ ]]
           test "$restored_history" = "$original_history"
   server-deployment:
     runs-on: ubuntu-latest
@@ -97,14 +99,31 @@ jobs:
         env:
           DEPLOYMENT_MODE: ${{ matrix.mode }}
         run: |
-          options=()
           if [[ "$DEPLOYMENT_MODE" == loopback ]]; then
             export APP_ORIGIN=http://127.0.0.1:3000
-            options=(--ci-loopback)
-          else
-            export APP_ORIGIN=https://deptflow.example.test
+            previous=1b3c2e08c5bbc514006003713ee1b83302944694
+            destination="$RUNNER_TEMP/deptflow-existing"
+            git fetch --no-tags origin "$previous"
+            git worktree add --detach "$destination" "$previous"
+            (
+              cd "$destination"
+              bash scripts/deploy.sh --ci-loopback
+              node scripts/deploy-smoke.mjs
+              grep -qx 'APP_PORT=3000' .local/server/deploy.env
+              git checkout --detach "$GITHUB_SHA"
+              env -u ACCOUNT_PASSWORD bash scripts/deploy.sh --ci-loopback
+              grep -qx 'APP_PORT=3000' .local/server/deploy.env
+            )
+            printf 'DEPLOY_TEST_DIRECTORY=%s\n' "$destination" >> "$GITHUB_ENV"
+            exit 0
           fi
-          if [[ "$DEPLOYMENT_MODE" == https-proxy && "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_NAME" == dev ]]; then
+          export APP_ORIGIN=https://deptflow.example.test
+          neighbor=$(docker run -d --label com.docker.compose.project=deptflow-foreign-fixture \
+            -p 127.0.0.1:3000:3000 node:22-bookworm-slim node -e \
+            'require("node:http").createServer((_,r)=>r.end("neighbor-online")).listen(3000,"0.0.0.0")')
+          curl --retry 10 --retry-connrefused -fsS http://127.0.0.1:3000/ | grep -qx neighbor-online
+          printf 'NEIGHBOR_CONTAINER=%s\n' "$neighbor" >> "$GITHUB_ENV"
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_NAME" == dev ]]; then
             installer="$RUNNER_TEMP/deptflow-install-online.sh"
             destination="$RUNNER_TEMP/deptflow-online"
             curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 --connect-timeout 15 --max-time 60 \
@@ -113,18 +132,57 @@ jobs:
             bash <(cat "$installer") --directory "$destination" --revision "$GITHUB_SHA"
             printf 'DEPLOY_TEST_DIRECTORY=%s\n' "$destination" >> "$GITHUB_ENV"
           else
-            bash scripts/deploy.sh "${options[@]}"
+            bash scripts/deploy.sh
           fi
       - name: Verify login, runtime grants and repeat deployment
         env:
           DEPLOYMENT_MODE: ${{ matrix.mode }}
         run: |
           cd -- "${DEPLOY_TEST_DIRECTORY:-$GITHUB_WORKSPACE}"
+          state=.local/server/deploy.env
+          saved_port=$(sed -n 's/^APP_PORT=//p' "$state")
+          secret_digest=$(grep '^DEPTFLOW_AI_ENCRYPTION_KEY=' "$state" | sha256sum)
+          [[ "$saved_port" =~ ^[0-9]+$ ]]
           if [[ "$DEPLOYMENT_MODE" == loopback ]]; then
             node scripts/deploy-smoke.mjs
             env -u ACCOUNT_PASSWORD bash scripts/deploy.sh --ci-loopback
             node scripts/deploy-smoke.mjs
           else
+            [[ "$saved_port" != 3000 ]]
+            curl -fsS http://127.0.0.1:3000/ | grep -qx neighbor-online
+            [[ "$(docker inspect -f '{{.State.Running}}' "$NEIGHBOR_CONTAINER")" == true ]]
+            node scripts/deploy-smoke.mjs --https-proxy
+            # Reproduce an interruption after Docker bound the port and before state was written.
+            sed -i 's/^APP_PORT=.*/APP_PORT=/' "$state"
+            env -u ACCOUNT_PASSWORD bash scripts/deploy.sh
+            node scripts/deploy-smoke.mjs --https-proxy
+            [[ "$(sed -n 's/^APP_PORT=//p' "$state")" == "$saved_port" ]]
+            # A deliberately conflicting Compose name must not adopt its foreign container.
+            (
+              source scripts/deploy-ownership.sh
+              project=deptflow-foreign-fixture
+              image=deptflow-guard-fixture:local
+              checkout_id=$(printf %s "$PWD" | sha256sum | cut -d ' ' -f 1)
+              env_file="$PWD/$state"
+              if assert_deployment_ownership; then exit 1; fi
+            )
+            # With the saved port taken while DeptFlow is stopped, fail in place.
+            docker compose --env-file "$state" stop app
+            occupied=$(docker run -d -p "127.0.0.1:$saved_port:3000" node:22-bookworm-slim node -e \
+              'require("node:http").createServer((_,r)=>r.end("occupied-port")).listen(3000,"0.0.0.0")')
+            if env -u ACCOUNT_PASSWORD bash scripts/deploy.sh > "$RUNNER_TEMP/occupied-deploy.log" 2>&1; then
+              echo 'Deployment unexpectedly acquired an occupied fixed port' >&2
+              exit 1
+            fi
+            grep -Eqi 'address already in use|port is already allocated|failed to bind' "$RUNNER_TEMP/occupied-deploy.log"
+            curl -fsS "http://127.0.0.1:$saved_port/" | grep -qx occupied-port
+            [[ "$(docker inspect -f '{{.State.Running}}' "$occupied")" == true ]]
+            [[ "$(docker inspect -f '{{.State.Running}}' "$NEIGHBOR_CONTAINER")" == true ]]
+            curl -fsS http://127.0.0.1:3000/ | grep -qx neighbor-online
+            docker rm -f "$occupied" >/dev/null
+            env -u ACCOUNT_PASSWORD bash scripts/deploy.sh
             node scripts/deploy-smoke.mjs --https-proxy
           fi
+          [[ "$(sed -n 's/^APP_PORT=//p' "$state")" == "$saved_port" ]]
+          [[ "$(grep '^DEPTFLOW_AI_ENCRYPTION_KEY=' "$state" | sha256sum)" == "$secret_digest" ]]
           docker compose --env-file .local/server/deploy.env exec -T app node scripts/deploy-verify.mjs

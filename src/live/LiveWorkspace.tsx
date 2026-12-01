@@ -13,6 +13,7 @@ import { WeeklyPlan } from "./WeeklyPlan";
 import { TaskDeliveries } from "./TaskDeliveries";
 import { WeeklyReports } from "./WeeklyReports";
 import { Dashboard, type SpaceLink } from "./Dashboard";
+import { AiSettings } from "./AiSettings";
 import { request, errorText, type Failure } from "./api";
 
 type Org = { id: string; name: string; role: "admin" | "member" };
@@ -50,7 +51,7 @@ export default function LiveWorkspace() {
   const [workspace, setWorkspace] = useState<SpaceLink | null>(null);
   const [project, setProject] = useState<Row | null>(null);
   const [level, setLevel] = useState<Level>("workspace");
-  const [panel, setPanel] = useState<"members" | "plan" | "reports" | "dashboard" | null>(
+  const [panel, setPanel] = useState<"members" | "plan" | "reports" | "dashboard" | "ai-settings" | null>(
     null,
   );
   const [dueOn, setDueOn] = useState("");
@@ -474,12 +475,20 @@ export default function LiveWorkspace() {
           </button>
           {session.organizations.find((org) => org.id === orgId)?.role ===
             "admin" && (
-            <button
-              className={panel === "members" ? "active" : ""}
-              onClick={() => setPanel("members")}
-            >
-              成员管理
-            </button>
+            <>
+              <button
+                className={panel === "members" ? "active" : ""}
+                onClick={() => setPanel("members")}
+              >
+                成员管理
+              </button>
+              <button
+                className={panel === "ai-settings" ? "active" : ""}
+                onClick={() => setPanel("ai-settings")}
+              >
+                AI 配置
+              </button>
+            </>
           )}
         </nav>
         <div className="live-sidebar-foot">
@@ -505,6 +514,8 @@ export default function LiveWorkspace() {
         <div className="live-content">
           {panel === "members" ? (
             <Members key={base} base={base} />
+          ) : panel === "ai-settings" ? (
+            <AiSettings key={base} base={base} />
           ) : panel === "dashboard" ? (
             <Dashboard key={base} base={base} openSpace={openSpace} />
           ) : panel === "plan" && workspace ? (

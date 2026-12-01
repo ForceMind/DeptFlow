@@ -36,7 +36,7 @@ bash install-online.sh --revision 完整40位提交SHA
 
 ## 按需启用周报 AI 提取
 
-在服务器受限文件 `.local/server/deploy.env` 中加入 `DEPTFLOW_OPENAI_API_KEY` 和 `DEPTFLOW_OPENAI_MODEL`，模型需支持 Chat Completions JSON 输出。重跑部署后，组织管理员在具体原文的“AI 提取与任务关联”面板核对端点、模型与发送范围，明确授权，再选择手动提取。默认关闭，切换模型后需重新授权。提供给 OpenAI 的内容是当前选定的周报正文；关联任务在本地匹配并由人确认。部署验收使用模拟 Provider。
+组织管理员打开侧栏的 **AI 配置**，可填写公网 HTTPS Base URL、模型 ID 及 API Key，如 `https://gateway.example.com/v1`。服务须支持 Chat Completions JSON 输出。原地址下留空可保留已配置的 Key，更换地址时填新 Key。清除须单独确认。密钥只保存在服务端，数据库使用加密密文，页面只显示是否已配置。随后在具体原文的“AI 提取与任务关联”面板核对端点、模型与发送范围并授权，才可手动提取。每次配置修订均需重新授权。现有服务器环境变量 `DEPTFLOW_OPENAI_API_KEY` 和 `DEPTFLOW_OPENAI_MODEL` 适用于未设置自定义配置的组织，仍连接 OpenAI 官方端点。
 
 ## 前置条件与边界
 
@@ -54,9 +54,9 @@ bash install-online.sh --revision 完整40位提交SHA
 APP_ORIGIN=https://deptflow.example.com ADMIN_EMAIL=admin@example.com ADMIN_NAME='部门管理员' ORGANIZATION_NAME='研发部' bash scripts/deploy.sh
 ```
 
-镜像构建完成后，首管理员 CLI 提示输入口令。输入不会回显、不会写入部署配置。可选 `APP_PORT=3000` 控制宿主机回环端口（1024–65535），可选 `DEPLOY_PROJECT=deptflow` 与 `DEPLOY_IMAGE=deptflow:local` 设置独立实例名和镜像名。多个实例须分别使用独立 checkout、项目名、镜像名和端口。
+镜像构建完成后，首管理员 CLI 提示输入口令。输入不会回显。首次安装由 Docker 自动分配空闲回环端口，健康检查后输出 HTTPS 反代上游地址。显式指定 `APP_PORT` 可固定首次端口（1024–65535）。重跑和升级复用已经保存的端口；若该端口被占用，Docker 会拒绝绑定。默认项目名和镜像名按 checkout 生成。已有安装沿用保存的项目名及镜像名。可选 `DEPLOY_PROJECT` 和 `DEPLOY_IMAGE` 设置实例名，安装器会核验 Docker 对象归属，遇到其他部署时停止。
 
-首次创建 `.local/server/deploy.env`（目录 0700、文件 0600），包含随机数据库凭据、固定 Origin、端口、Compose 项目及初始管理员元数据。此目录被 Git 和 Docker 构建上下文排除。文件中的姓名字段只是 Base64 编码，不是加密；文件须按密钥保管并另行备份。Docker 管理员可读取容器环境变量。
+首次创建 `.local/server/deploy.env`（目录 0700、文件 0600），包含随机数据库凭据、固定 Origin、端口、Compose 项目及初始管理员元数据。部署生成的 `DEPTFLOW_AI_ENCRYPTION_KEY` 加解密组织当前密钥，随配置跨版本保留。恢复数据库时需配套恢复该加密密钥。此目录被 Git 和 Docker 构建上下文排除。文件中的姓名字段只是 Base64 编码，不是加密；文件须按密钥保管并另行备份。Docker 管理员可读取容器环境变量。
 
 以后在同一 checkout 执行：
 
@@ -82,11 +82,11 @@ PostgreSQL 管理角色 `deptflow_admin` 仅用于官方容器初始化和受控
 
 ## HTTPS 反向代理
 
-已有 nginx HTTPS server 可使用以下 location；TLS、域名与证书配置沿用服务器既有配置：
+已有 nginx HTTPS server 可使用以下 location。此处端口为示例，请替换为安装器打印或部署配置保存的上游端口。TLS、域名与证书沿用服务器已有配置。
 
 ```nginx
 location / {
-    proxy_pass http://127.0.0.1:3000;
+    proxy_pass http://127.0.0.1:33000;
     proxy_http_version 1.1;
     proxy_set_header Host $http_host;
     proxy_set_header X-Forwarded-Host $http_host;

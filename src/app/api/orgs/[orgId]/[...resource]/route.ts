@@ -15,6 +15,7 @@ import { deliveries } from "../../../../../server/work/deliveries";
 import { reports, reportSummaries } from "../../../../../server/work/reports";
 import { reportImports } from "../../../../../server/work/report-imports";
 import { reportAnalysis } from "../../../../../server/work/report-analysis";
+import { aiSettings } from "../../../../../server/work/ai-settings";
 import {
   parseInput,
   parseWorkPath,
@@ -30,6 +31,8 @@ async function handle(request: Request, context: Context): Promise<Response> {
     const user = await requireUser(request);
     const { orgId, resource } = await context.params;
     if (!validId(orgId)) throw new HttpError(404, "未找到资源");
+    if (resource[0] === "ai-settings" && resource.length === 1)
+      return json(await aiSettings(request, user.id, orgId));
     if (resource[0] === "workspaces" && resource[2] === "report-analysis")
       return json(await reportAnalysis(request, user.id, orgId, resource));
     if (resource[0] === "workspaces" && resource[2] === "report-imports")
