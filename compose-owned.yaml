@@ -1,0 +1,14 @@
+# Apply only to new installations. Adding network labels to an existing Compose
+# stack changes its network configuration and can trigger network replacement.
+volumes:
+  postgres_data:
+    labels:
+      io.deptflow.checkout: ${DEPLOY_CHECKOUT_ID:?Missing checkout identity}
+
+networks:
+  backend:
+    labels:
+      io.deptflow.checkout: ${DEPLOY_CHECKOUT_ID:?Missing checkout identity}
+  frontend:
+    labels:
+      io.deptflow.checkout: ${DEPLOY_CHECKOUT_ID:?Missing checkout identity}

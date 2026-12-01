@@ -44,7 +44,9 @@ try {
     for (const [key, value] of Object.entries(inputs))
       if (value && value !== saved[key]) throw new Error(`已有配置 ${key} 与本次输入不同；为避免覆盖部署，已停止。`);
     saved.DEPLOY_CHECKOUT_ID ||= process.env.DEPLOY_CHECKOUT_ID;
+    saved.DEPLOY_OWNED_RESOURCES ||= "false";
     saved.DEPTFLOW_AI_ENCRYPTION_KEY ||= randomBytes(32).toString("hex");
+    if (!["true", "false"].includes(saved.DEPLOY_OWNED_RESOURCES)) throw new Error("部署资源归属标记无效。");
     if (!/^[0-9a-f]{64}$/.test(saved.DEPTFLOW_AI_ENCRYPTION_KEY)) throw new Error("已有 AI 加密密钥格式无效。");
     if (!/^[0-9a-f]{64}$/.test(saved.DEPLOY_CHECKOUT_ID)) throw new Error("缺少 checkout 标识。");
     await saveState(file, saved);
@@ -76,6 +78,7 @@ try {
       throw new Error("DEPLOY_PROJECT 或 DEPLOY_IMAGE 格式无效。");
     const values = {
       DEPLOY_PROJECT: project, DEPLOY_IMAGE: image, DEPLOY_CHECKOUT_ID: checkout, APP_PORT: port, APP_ORIGIN: origin,
+      DEPLOY_OWNED_RESOURCES: "true",
       DEPTFLOW_AI_ENCRYPTION_KEY: randomBytes(32).toString("hex"),
       SESSION_ALLOW_INSECURE_LOOPBACK: ci ? "true" : "false",
       TRUST_HTTPS_PROXY: ci ? "false" : "true",

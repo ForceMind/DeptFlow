@@ -110,9 +110,13 @@ jobs:
               bash scripts/deploy.sh --ci-loopback
               node scripts/deploy-smoke.mjs
               grep -qx 'APP_PORT=3000' .local/server/deploy.env
+              original_backend=$(docker network inspect -f '{{.Id}}' deptflow_backend)
+              original_frontend=$(docker network inspect -f '{{.Id}}' deptflow_frontend)
               git checkout --detach "$GITHUB_SHA"
               env -u ACCOUNT_PASSWORD bash scripts/deploy.sh --ci-loopback
               grep -qx 'APP_PORT=3000' .local/server/deploy.env
+              [[ "$(docker network inspect -f '{{.Id}}' deptflow_backend)" == "$original_backend" ]]
+              [[ "$(docker network inspect -f '{{.Id}}' deptflow_frontend)" == "$original_frontend" ]]
             )
             printf 'DEPLOY_TEST_DIRECTORY=%s\n' "$destination" >> "$GITHUB_ENV"
             exit 0

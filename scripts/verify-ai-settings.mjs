@@ -38,6 +38,11 @@ export async function verifyAiSettings(
   assert.ok(!JSON.stringify(saved).includes(key));
   assert.deepEqual(await object(b, "GET", foreignSettings), foreignBefore);
   assert.equal((await object(a, "GET", analysis)).config.enabled, false);
+  const custom = await object(a, "POST", analysis, { action: "authorize" });
+  assert.equal(custom.config.enabled, true);
+  assert.equal(custom.config.model, update.model);
+  assert.equal(custom.config.provider, update.baseUrl + "/chat/completions");
+  assert.ok(!JSON.stringify(custom).includes(key));
   await request(a, "PATCH", settings, update, 409);
   await request(a, "PATCH", settings, { baseUrl: "https://different.example.test/v1", model: "m", revision: 1 }, 400);
   const withoutReplacement = await object(a, "PATCH", settings, {
@@ -45,6 +50,7 @@ export async function verifyAiSettings(
   });
   assert.equal(withoutReplacement.keyConfigured, true);
   assert.equal(withoutReplacement.revision, 2);
+  assert.equal((await object(a, "GET", analysis)).config.enabled, false);
   await restart();
   assert.deepEqual(await object(a, "GET", settings), withoutReplacement);
   const db = new pg.Client({ connectionString: ownerUrl });

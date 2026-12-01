@@ -85,14 +85,8 @@ services:
 
 volumes:
   postgres_data:
-    labels:
-      io.deptflow.checkout: ${DEPLOY_CHECKOUT_ID:?Missing checkout identity}
 
 networks:
   backend:
     internal: true
-    labels:
-      io.deptflow.checkout: ${DEPLOY_CHECKOUT_ID:?Missing checkout identity}
   frontend:
-    labels:
-      io.deptflow.checkout: ${DEPLOY_CHECKOUT_ID:?Missing checkout identity}

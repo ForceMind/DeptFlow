@@ -11,7 +11,8 @@ assert_deployment_ownership() {
     working=$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' "$container")
     config=$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project.config_files"}}' "$container")
     service=$(docker inspect --format '{{index .Config.Labels "com.docker.compose.service"}}' "$container")
-    if [[ "$working" != "$PWD" || "$config" != "$PWD/compose.yaml" ||
+    if [[ "$working" != "$PWD" ||
+          ( "$config" != "$PWD/compose.yaml" && "$config" != "$PWD/compose.yaml,$PWD/compose-owned.yaml" ) ||
           ( "$owner" != "$checkout_id" && "$owner" != '<no value>' && -n "$owner" ) ||
           ! "$service" =~ ^(db|app|migrate|bootstrap)$ ]]; then
       printf '%s\n' 'Compose 项目中存在其他来源的容器；未接管或停止任何服务。' >&2; return 1
