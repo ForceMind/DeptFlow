@@ -1,0 +1,530 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DeptFlow · 交互线稿</title>
+  <style>
+    :root { color-scheme: light; --nav: #23335e; --canvas: #f3f6ff; --ink: #202c4c; --muted: #53617f; --line: #cbd6ee; --blue: #315bcd; --purple: #6950ba; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--canvas); color: var(--ink); font: 16px/1.55 system-ui, "Microsoft YaHei UI", sans-serif; }
+    [hidden] { display: none !important; }
+    h1, h2, h3, p { margin: 0; }
+    h1 { font-size: 1.65rem; }
+    h2 { font-size: 1.2rem; }
+    h3 { font-size: 1rem; }
+    a { color: var(--blue); }
+    button, input, select { font: inherit; }
+    button { min-height: 44px; padding: .45rem .8rem; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink); cursor: pointer; }
+    button[aria-pressed=true], button.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
+    button:disabled { cursor: default; opacity: .55; }
+    :focus-visible { outline: 3px solid #8063de; outline-offset: 3px; }
+    input, select { width: 100%; min-height: 44px; padding: .5rem .65rem; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); background: #fff; }
+    input[type=checkbox] { width: 1.2rem; min-height: auto; margin: 0; accent-color: var(--blue); }
+    label { display: grid; gap: .25rem; }
+    label.check { display: flex; align-items: center; gap: .6rem; min-height: 44px; }
+    .reviewbar { max-width: 1180px; margin: auto; padding: 1rem; display: grid; gap: .75rem; }
+    .row { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; }
+    .spread { justify-content: space-between; }
+    .stack { display: grid; gap: .8rem; }
+    .muted { color: var(--muted); }
+    .small { font-size: .875rem; }
+    .badge { padding: .18rem .5rem; border-radius: 5px; background: #eee9fc; color: #493288; font-size: .875rem; }
+    .pending { background: #fff0cd; color: #724d0d; }
+    .shell { max-width: 1180px; margin: 0 auto 1.5rem; display: grid; grid-template-columns: 204px minmax(0, 1fr); border: 1px solid var(--line); border-radius: 10px; background: #f8faff; overflow: clip; }
+    .sidebar, .phone-head, .drawer { background: var(--nav); color: #fff; }
+    .sidebar { padding: 1rem; display: flex; flex-direction: column; gap: 1rem; }
+    .sidebar .version { margin-top: auto; }
+    .brand { display: flex; align-items: center; gap: .55rem; font-weight: 650; }
+    .mark { display: inline-grid; place-items: center; width: 29px; height: 29px; border-radius: 7px; background: linear-gradient(145deg, #315bcd, #6950ba); color: #fff; }
+    .mark.mini { width: 16px; height: 16px; border-radius: 4px; font-size: 11px; line-height: 1; }
+    .side-link { width: 100%; text-align: left; background: #ffffff14; border-color: #ffffff30; color: #fff; margin-top: .35rem; }
+    .page { min-width: 0; padding: clamp(.8rem, 3vw, 1.75rem); }
+    .card { min-width: 0; border: 1px solid var(--line); border-radius: 8px; background: #fff; padding: 1rem; }
+    .two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .75rem; }
+    .models { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: .35rem; }
+    .models button { background: #f1edff; border-color: #ddd3f7; color: #493288; }
+    .status { min-height: 1.5em; color: var(--muted); overflow-wrap: anywhere; }
+    .status[data-error=true] { color: #8b3333; }
+    .compact { max-width: 500px; margin: auto; }
+    .switchbar { margin-bottom: .85rem; }
+    .phone { max-width: 420px; border: 1px solid var(--line); border-radius: 12px; margin: auto; overflow: clip; background: var(--canvas); position: relative; min-height: 440px; }
+    .phone-head { padding: .6rem .8rem; }
+    .phone-content { padding: .85rem; }
+    .drawer { position: absolute; inset: 0 15% 0 0; padding: .8rem; box-shadow: 60px 0 0 60px #14193660; }
+    .drawer .version { margin-top: .6rem; }
+    dialog { width: min(92vw, 470px); border: 1px solid var(--line); border-radius: 8px; padding: 1rem; color: var(--ink); }
+    dialog::backdrop { background: #171e4270; }
+    @media (max-width: 710px) {
+      .shell { grid-template-columns: minmax(0, 1fr); border-radius: 0; }
+      .sidebar { display: none; }
+      .two { grid-template-columns: minmax(0, 1fr); }
+      .page { padding: .8rem; }
+    }
+  </style>
+</head>
+<body>
+  <header class="reviewbar">
+    <div class="row spread">
+      <h1>DeptFlow 交互线稿</h1>
+      <div class="row"><span class="badge">示例数据</span><a href="../NEXT_BATCH_API.md">接口契约</a></div>
+    </div>
+    <nav class="row" aria-label="选择评审流程">
+      <button type="button" data-screen="ai" aria-pressed="true">AI 配置</button>
+      <button type="button" data-screen="join" aria-pressed="false">成员申请</button>
+      <button type="button" data-screen="approval" aria-pressed="false">管理员审批</button>
+      <button type="button" data-screen="mobile" aria-pressed="false">移动端工作台</button>
+    </nav>
+  </header>
+  <div class="shell">
+    <aside class="sidebar" aria-label="桌面侧栏位置">
+      <div class="brand"><span class="mark" aria-hidden="true">D</span>DeptFlow</div>
+      <span>示例研发部</span>
+      <nav aria-label="工作台线稿导航">
+        <button type="button" class="side-link" data-screen="mobile">工作台</button>
+        <button type="button" class="side-link" data-screen="ai">AI 配置</button>
+        <button type="button" class="side-link" data-screen="approval">成员管理</button>
+      </nav>
+      <div class="version small">v0.6.0</div>
+    </aside>
+    <main class="page">
+      <section id="screen-ai" class="stack" aria-labelledby="ai-title">
+        <h2 id="ai-title" tabindex="-1">AI 配置</h2>
+        <div class="row" aria-label="AI 设置页面">
+          <button type="button" data-ai-tab="profiles" aria-pressed="true">连接配置</button>
+          <button type="button" data-ai-tab="routes" aria-pressed="false">功能分配</button>
+        </div>
+        <section id="ai-profiles" class="card stack" aria-label="连接配置">
+          <div class="two">
+            <label>已保存配置<select id="profiles"></select></label>
+            <div class="row"><button type="button" id="new-profile">新建配置</button></div>
+          </div>
+          <form id="profile-form" class="stack">
+            <div class="two">
+              <label>配置名称<input id="profile-name" required maxlength="60"></label>
+              <label>OpenAI 兼容地址<input id="profile-url" type="url" required></label>
+            </div>
+            <label>API Key<input type="password" id="profile-key" placeholder="只用示例字符" autocomplete="off"><small class="muted" id="key-state"></small></label>
+            <div class="stack">
+              <h3>模型 ID</h3>
+              <div class="two">
+                <label>从服务获取<select id="catalog" disabled><option value="">先点击获取模型</option></select></label>
+                <div class="row"><button type="button" id="get-models">获取模型</button><button type="button" id="use-model" disabled>加入配置</button></div>
+                <label>手动输入<input id="model-id" placeholder="example-text-mini"></label>
+                <div class="row"><button type="button" id="add-model">添加手填 ID</button></div>
+              </div>
+              <ul class="models" id="selected-models" aria-label="已选模型"></ul>
+            </div>
+            <div class="two">
+              <label>测试使用的模型<select id="test-model"></select></label>
+              <label>模拟供应商结果<select id="provider-mode"><option value="ok">正常</option><option value="unsupported">不支持模型列表</option><option value="timeout">请求超时</option></select></label>
+            </div>
+            <div class="row"><button type="button" id="test-connection">测试连接</button><button type="submit" class="primary">保存配置</button></div>
+            <p class="status" role="status" id="ai-message"></p>
+          </form>
+        </section>
+        <section id="ai-routes" class="card stack" aria-label="功能分配" hidden>
+          <h3>周报提取</h3>
+          <div class="two"><label>使用连接<select id="route-profile"></select></label><label>使用模型<select id="route-model"></select></label></div>
+          <div class="row"><button type="button" class="primary" id="save-route">保存分配</button><button type="button" id="open-auth">查看周报中的授权</button></div>
+          <p class="status" role="status" id="route-message"></p>
+        </section>
+      </section>
+      <section id="screen-join" class="compact card stack" aria-labelledby="join-title" hidden>
+        <h2 id="join-title" tabindex="-1">申请加入示例研发部</h2>
+        <div class="row" id="join-modes">
+          <button type="button" data-join-mode="new" aria-pressed="true">首次申请</button>
+          <button type="button" data-join-mode="existing" aria-pressed="false">已有账号</button>
+        </div>
+        <form id="join-form" class="stack">
+          <label>姓名<input id="join-name" value="陈雨" required></label>
+          <label>邮箱<input id="join-email" type="email" value="chenyu@example.com" required></label>
+          <p class="small muted">管理员确认身份后，使用激活链接自行设置密码。</p>
+          <button type="submit" class="primary">提交申请</button>
+        </form>
+        <div id="join-existing" class="stack" hidden>
+          <p>使用已有账号登录后申请，继续使用现有账号和口令。</p>
+          <button type="button" class="primary" id="apply-existing">模拟登录并申请</button>
+        </div>
+        <section id="join-receipt" class="card stack" hidden>
+          <h3>申请回执</h3>
+          <p class="status" role="status" id="receipt-status"></p>
+          <button type="button" data-screen="approval">切换至管理员审批</button>
+        </section>
+        <form id="activation" class="stack" hidden>
+          <h3>已批准 · 自行设置密码</h3>
+          <label>设置密码<input id="activation-password" type="password" minlength="12" required placeholder="用 12 字符以上的示例值" autocomplete="new-password"></label>
+          <button type="submit" class="primary">激活账号</button>
+          <p class="status" role="status" id="activation-status"></p>
+        </form>
+      </section>
+      <section id="screen-approval" class="stack" aria-labelledby="approval-title" hidden>
+        <div class="row spread"><h2 id="approval-title" tabindex="-1">成员管理 · 加入审批</h2><button type="button" id="show-link">组织申请链接</button></div>
+        <p class="status" role="status" id="join-link" hidden>示例邀请链接可由管理员分享，只针对当前组织。</p>
+        <div class="card stack" id="approval-card">
+          <div class="row spread"><h3 id="applicant">陈雨</h3><span id="member-status" class="badge pending">待审批</span></div>
+          <p class="muted" id="applicant-email">chenyu@example.com</p>
+          <label class="check" id="identity-label"><input id="verified" type="checkbox">我已核验申请人身份</label>
+          <p id="role-copy" class="small muted">核验通过后可以批准。成员激活后获得普通成员身份，空间授权另行配置。</p>
+          <div class="row" id="approval-actions"><button type="button" id="approve" class="primary">批准</button><button type="button" id="reject">拒绝</button></div>
+          <p class="status" role="status" id="approval-message"></p>
+          <button type="button" id="preview-activation" hidden>查看一次性激活页</button>
+        </div>
+        <div class="row">
+          <button type="button" id="simulate-conflict">演示他人已审批</button>
+          <button type="button" id="reset-approval">重置审批示例</button>
+          <button type="button" data-screen="join">查看申请回执</button>
+        </div>
+      </section>
+      <section id="screen-mobile" class="stack" aria-labelledby="mobile-title" hidden>
+        <div class="row spread">
+          <h2 id="mobile-title" tabindex="-1">移动端工作台</h2>
+          <span class="row small"><span class="mark mini" aria-hidden="true">D</span>浏览器标签图标</span>
+        </div>
+        <div class="phone">
+          <div class="phone-head row"><button type="button" id="drawer-open" aria-controls="drawer" aria-expanded="false">菜单</button><span class="brand"><span class="mark" aria-hidden="true">D</span>DeptFlow</span></div>
+          <div class="phone-content stack" id="phone-content">
+            <div class="stack" id="mobile-tasks">
+              <h3>我的任务</h3>
+              <article class="card stack"><h3>大厅入口原型评审</h3><div class="row"><span class="badge" id="task-state">进行中</span><span class="muted small">11 月 30 日</span></div><div class="row"><button type="button" id="edit-task" class="primary">更新状态</button><button type="button" data-mobile="project">查看项目</button></div></article>
+              <p class="status" role="status" id="task-message"></p>
+              <button type="button" data-mobile="reports">阅读周报</button>
+            </div>
+            <div class="stack" id="mobile-project" hidden>
+              <h3>大厅入口 · 项目进展</h3><article class="card stack"><span class="badge">开发中</span><p>下一交付 · 大厅入口原型评审</p></article><button type="button" data-mobile="tasks">返回任务</button>
+            </div>
+            <div class="stack" id="mobile-reports" hidden>
+              <h3>本周周报</h3><article class="card stack"><h3>大厅入口迭代</h3><p>已完成入口布局和交互说明。原型评审待确认。</p></article><button type="button" data-mobile="tasks">返回任务</button>
+            </div>
+          </div>
+          <nav id="drawer" class="drawer stack" aria-label="移动端导航" hidden>
+            <div class="row spread"><strong>示例研发部</strong><button type="button" id="drawer-close">关闭</button></div>
+            <button class="side-link" type="button" data-mobile="tasks">任务</button>
+            <button class="side-link" type="button" data-mobile="project">项目进展</button>
+            <button class="side-link" type="button" data-mobile="reports">周报</button>
+            <button class="side-link" type="button" data-screen="approval">成员管理</button>
+            <button class="side-link" type="button" data-screen="ai">AI 配置</button>
+            <div class="version small">v0.6.0</div>
+          </nav>
+        </div>
+      </section>
+    </main>
+  </div>
+  <dialog id="auth-dialog" aria-labelledby="auth-title"><form method="dialog" class="stack"><h3 id="auth-title">授权周报提取</h3><p id="auth-target"></p><p>授权后，手动执行提取时会把所选周报原文发给该服务。</p><div class="row"><button value="cancel">取消</button><button value="allow" class="primary">确认授权</button></div></form></dialog>
+  <dialog id="task-dialog" aria-labelledby="task-title"><form method="dialog" class="stack"><h3 id="task-title">更新任务状态</h3><label>状态<select id="task-select"><option>进行中</option><option>待验收</option><option>已完成</option></select></label><div class="row"><button value="cancel">取消</button><button value="save" class="primary">保存</button></div></form></dialog>
+  <script>
+  "use strict";
+  const byId = (id) => document.getElementById(id);
+  const show = (id, on) => { byId(id).hidden = !on; };
+  const text = (id, value) => { byId(id).textContent = value; };
+  const status = (id, value, error = false) => { text(id, value); byId(id).dataset.error = String(error); };
+  const listen = (id, event, fn) => byId(id).addEventListener(event, fn);
+  const fill = (id, choices, value) => {
+    const element = byId(id);
+    element.replaceChildren(...choices.map(([label, key]) => new Option(label, key)));
+    if (choices.some(([, key]) => key === value)) element.value = value;
+  };
+
+  const profiles = [
+    { id: "gateway-a", name: "默认网关", url: "https://gateway.example.com/v1", models: ["example-text-mini", "example-text"], hasKey: true },
+    { id: "gateway-b", name: "备用网关", url: "https://backup.example.com/v1", models: ["example-backup"], hasKey: true }
+  ];
+  let draft, sequence = 0, nextProfile = 0, dirty = false;
+  let route = { profileId: "gateway-a", model: "example-text-mini", authorized: true };
+  const currentProfile = () => profiles.find((item) => item.id === draft.id);
+  const modelsIn = (profile) => (profile?.models || []).map((model) => [model, model]);
+  const notifyAi = (value, error) => status("ai-message", value, error);
+  function refreshModels() {
+    const container = byId("selected-models");
+    container.replaceChildren();
+    for (const model of draft.models) {
+      const item = document.createElement("li");
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = model + " ×";
+      button.setAttribute("aria-label", "移除 " + model);
+      button.addEventListener("click", () => {
+        draft.models = draft.models.filter((entry) => entry !== model);
+        markChanged();
+        refreshModels();
+      });
+      item.append(button);
+      container.append(item);
+    }
+    fill("test-model", modelsIn(draft), byId("test-model").value);
+    byId("test-connection").disabled = draft.models.length === 0;
+  }
+  function resetCatalog() {
+    fill("catalog", [["先点击获取模型", ""]]);
+    byId("catalog").disabled = true;
+    byId("use-model").disabled = true;
+  }
+  function markChanged() { sequence++; dirty = true; }
+  function editProfile(profile) {
+    sequence++;
+    dirty = false;
+    draft = profile ? { ...profile, models: [...profile.models] } : { id: "", name: "", url: "", models: [], hasKey: false };
+    fill("profiles", [["请选择", ""], ...profiles.map((item) => [item.name, item.id])], draft.id);
+    byId("profile-name").value = draft.name;
+    byId("profile-url").value = draft.url;
+    byId("profile-key").value = "";
+    text("key-state", draft.hasKey ? "已设置；同一地址留空保留，换地址填新密钥。" : "仅在首次配置或换地址时填写。");
+    resetCatalog();
+    refreshModels();
+    notifyAi("");
+  }
+  function credentialsValid() {
+    const previous = currentProfile();
+    const url = byId("profile-url").value.trim();
+    return url.startsWith("https://") && (Boolean(byId("profile-key").value) || (previous?.hasKey && url === previous.url));
+  }
+  function providerAction(kind) {
+    if (!credentialsValid()) {
+      notifyAi("请填 HTTPS 地址及对应的示例密钥。", true);
+      return;
+    }
+    const token = ++sequence;
+    const mode = byId("provider-mode").value;
+    const testModel = byId("test-model").value;
+    notifyAi(kind === "list" ? "正在获取模型…" : "正在用合成文本测试 " + testModel + "…");
+    setTimeout(() => {
+      if (token !== sequence) return;
+      if (mode === "timeout") {
+        notifyAi("服务请求超时，表单已保留。请重试。", true);
+      } else if (kind === "list" && mode === "unsupported") {
+        resetCatalog();
+        notifyAi("这个服务没有提供模型列表。可以手填模型 ID。", true);
+      } else if (kind === "list") {
+        fill("catalog", [["example-text-mini", "example-text-mini"], ["example-text", "example-text"], ["example-reasoning", "example-reasoning"]]);
+        byId("catalog").disabled = false;
+        byId("use-model").disabled = false;
+        notifyAi("模型已获取，请选择要加入的模型。");
+      } else {
+        notifyAi(testModel + " 测试通过。保存配置后可分配给功能。");
+      }
+    }, 350);
+  }
+  function addModel(value) {
+    const model = value.trim();
+    if (!model || draft.models.includes(model)) {
+      notifyAi("请输入一个尚未添加的模型 ID。", true);
+      return;
+    }
+    draft.models.push(model);
+    markChanged();
+    refreshModels();
+    notifyAi("已加入模型 " + model + "。");
+  }
+  function routeSelection() {
+    const profile = profiles.find((item) => item.id === byId("route-profile").value);
+    fill("route-model", modelsIn(profile), route.model);
+    byId("save-route").disabled = !profile;
+  }
+  function routeFeedback(prefix = "") {
+    const profile = profiles.find((item) => item.id === route.profileId);
+    status("route-message", prefix + "当前分配：" + profile.name + " / " + route.model +
+      (route.authorized ? "，已授权。" : "，待重新授权。"));
+  }
+  function showAiTab(name) {
+    sequence++;
+    show("ai-profiles", name === "profiles");
+    show("ai-routes", name === "routes");
+    document.querySelectorAll("[data-ai-tab]").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.aiTab === name)));
+    if (name === "routes") {
+      fill("route-profile", profiles.map((item) => [item.name, item.id]), route.profileId);
+      routeSelection();
+      routeFeedback();
+    }
+  }
+  ["profile-name", "profile-url", "profile-key"].forEach((id) => listen(id, "input", () => {
+    markChanged();
+    notifyAi("");
+    if (id !== "profile-name") resetCatalog();
+  }));
+  listen("test-model", "change", () => { sequence++; notifyAi(""); });
+  listen("provider-mode", "change", () => { sequence++; notifyAi(""); });
+  listen("profiles", "change", () => {
+    const selected = byId("profiles").value;
+    if (!dirty || window.confirm("放弃当前尚未保存的修改？")) editProfile(profiles.find((item) => item.id === selected));
+    else byId("profiles").value = draft.id;
+  });
+  listen("new-profile", "click", () => { if (!dirty || window.confirm("放弃当前尚未保存的修改？")) editProfile(); });
+  listen("get-models", "click", () => providerAction("list"));
+  listen("test-connection", "click", () => providerAction("test"));
+  listen("use-model", "click", () => addModel(byId("catalog").value));
+  listen("add-model", "click", () => { addModel(byId("model-id").value); byId("model-id").value = ""; });
+  listen("profile-form", "submit", (event) => {
+    event.preventDefault();
+    if (!credentialsValid() || !draft.models.length || !byId("profile-name").value.trim()) {
+      notifyAi("请补齐配置名称、地址、密钥及至少一个模型。", true);
+      return;
+    }
+    if (draft.id === route.profileId && !draft.models.includes(route.model)) {
+      notifyAi("该模型正在用于周报提取，请先在功能分配页切换。", true);
+      return;
+    }
+    const saved = {
+      ...draft, id: draft.id || "profile-" + ++nextProfile,
+      name: byId("profile-name").value.trim(), url: byId("profile-url").value.trim(), hasKey: true
+    };
+    const previous = currentProfile();
+    if (previous) profiles[profiles.indexOf(previous)] = saved;
+    else profiles.push(saved);
+    if (saved.id === route.profileId && (saved.url !== previous.url || byId("profile-key").value)) route.authorized = false;
+    editProfile(saved);
+    notifyAi("配置已保存，可以将它分配给功能。");
+  });
+  listen("route-profile", "change", routeSelection);
+  listen("save-route", "click", () => {
+    const profileId = byId("route-profile").value;
+    const model = byId("route-model").value;
+    const changed = route.profileId !== profileId || route.model !== model;
+    route = { profileId, model, authorized: !changed && route.authorized };
+    routeFeedback("分配已保存。");
+  });
+  listen("open-auth", "click", () => {
+    const profile = profiles.find((item) => item.id === route.profileId);
+    text("auth-target", "本次目标：" + profile.name + " / " + route.model + "，" + profile.url);
+    byId("auth-dialog").returnValue = "";
+    byId("auth-dialog").showModal();
+  });
+  listen("auth-dialog", "close", () => {
+    if (byId("auth-dialog").returnValue === "allow") {
+      route.authorized = true;
+      routeFeedback("已授权手动提取。");
+    }
+  });
+
+  const exampleApplicant = () => ({ name: "陈雨", email: "chenyu@example.com", existing: false, status: "pending" });
+  let applicant = exampleApplicant(), submitted = false, activating = false, concurrent = false;
+  function drawApplicant() {
+    const pending = applicant.status === "pending";
+    const ready = applicant.status === "approved" && !applicant.existing;
+    const labels = { pending: "待审批", approved: applicant.existing ? "已批准" : "已批准 · 待激活", rejected: "已拒绝", active: "已激活" };
+    text("applicant", applicant.name);
+    text("applicant-email", applicant.email);
+    text("member-status", labels[applicant.status]);
+    byId("member-status").classList.toggle("pending", pending);
+    show("identity-label", pending && !applicant.existing);
+    show("role-copy", pending);
+    show("approval-actions", pending);
+    show("preview-activation", ready);
+    show("join-receipt", submitted && !activating);
+    status("receipt-status", labels[applicant.status] + (ready ? "。请使用核验后收到的激活链接。" : "。"));
+  }
+  function joinMode(mode) {
+    submitted = false;
+    activating = false;
+    show("activation", false);
+    show("join-modes", true);
+    show("join-form", mode === "new");
+    show("join-existing", mode === "existing");
+    document.querySelectorAll("[data-join-mode]").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.joinMode === mode)));
+    drawApplicant();
+  }
+  function submitApplication(details) {
+    applicant = { ...details, status: "pending" };
+    submitted = true;
+    concurrent = false;
+    byId("verified").checked = false;
+    show("join-form", false);
+    show("join-existing", false);
+    show("join-modes", false);
+    status("approval-message", "");
+    drawApplicant();
+  }
+  listen("join-form", "submit", (event) => {
+    event.preventDefault();
+    submitApplication({ name: byId("join-name").value.trim(), email: byId("join-email").value.trim(), existing: false });
+  });
+  listen("apply-existing", "click", () => submitApplication({ name: "林禾", email: "linhe@example.com", existing: true }));
+  function decide(decision) {
+    if (concurrent) {
+      concurrent = false;
+      applicant.status = "rejected";
+      status("approval-message", "其他管理员已处理，状态已刷新。本次操作未重复提交。", true);
+    } else if (decision === "approved" && !applicant.existing && !byId("verified").checked) {
+      status("approval-message", "请先核验申请人身份。", true);
+      return;
+    } else {
+      applicant.status = decision;
+      status("approval-message", decision === "rejected" ? "已拒绝申请。" :
+        applicant.existing ? "已批准。普通成员关系已建立。" : "已批准。一次性激活链接交给已核验的申请人。");
+    }
+    drawApplicant();
+  }
+  listen("approve", "click", () => decide("approved"));
+  listen("reject", "click", () => decide("rejected"));
+  listen("simulate-conflict", "click", () => {
+    if (applicant.status !== "pending") return;
+    concurrent = true;
+    status("approval-message", "已模拟并发处理。点击批准或拒绝查看冲突反馈。");
+  });
+  listen("reset-approval", "click", () => { applicant = exampleApplicant(); concurrent = false; byId("verified").checked = false; status("approval-message", ""); joinMode("new"); });
+  listen("show-link", "click", () => show("join-link", byId("join-link").hidden));
+  listen("preview-activation", "click", () => {
+    activating = true;
+    screen("join");
+    ["join-modes", "join-form", "join-existing", "join-receipt"].forEach((id) => show(id, false));
+    show("activation", true);
+    byId("activation-password").focus();
+  });
+  listen("activation", "submit", (event) => {
+    event.preventDefault();
+    byId("activation-password").value = "";
+    applicant.status = "active";
+    activating = false;
+    submitted = true;
+    show("activation", false);
+    drawApplicant();
+    status("receipt-status", "已激活。可以用新设置的密码登录。");
+  });
+
+  function toggleDrawer(open) {
+    show("drawer", open);
+    byId("drawer-open").setAttribute("aria-expanded", String(open));
+    byId("phone-content").inert = open;
+    byId(open ? "drawer-close" : "drawer-open").focus();
+  }
+  function mobilePage(name) {
+    ["tasks", "project", "reports"].forEach((page) => show("mobile-" + page, page === name));
+    if (!byId("drawer").hidden) toggleDrawer(false);
+    byId("mobile-" + name).querySelector("h3").setAttribute("tabindex", "-1");
+    byId("mobile-" + name).querySelector("h3").focus();
+  }
+  function screen(name) {
+    sequence++;
+    if (!byId("drawer").hidden) toggleDrawer(false);
+    ["ai", "join", "approval", "mobile"].forEach((page) => show("screen-" + page, page === name));
+    document.querySelectorAll(".reviewbar [data-screen]").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.screen === name)));
+    byId("screen-" + name).querySelector("h2").focus();
+  }
+  listen("drawer-open", "click", () => toggleDrawer(true));
+  listen("drawer-close", "click", () => toggleDrawer(false));
+  listen("edit-task", "click", () => {
+    byId("task-select").value = byId("task-state").textContent;
+    byId("task-dialog").returnValue = "";
+    byId("task-dialog").showModal();
+  });
+  listen("task-dialog", "close", () => {
+    if (byId("task-dialog").returnValue === "save") {
+      text("task-state", byId("task-select").value);
+      status("task-message", "任务状态已更新。");
+    }
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !byId("drawer").hidden) toggleDrawer(false);
+  });
+  document.addEventListener("click", (event) => {
+    const button = event.target.closest("button");
+    if (!button) return;
+    if (button.dataset.screen) screen(button.dataset.screen);
+    if (button.dataset.aiTab) showAiTab(button.dataset.aiTab);
+    if (button.dataset.joinMode) joinMode(button.dataset.joinMode);
+    if (button.dataset.mobile) mobilePage(button.dataset.mobile);
+  });
+  editProfile(profiles[0]);
+  drawApplicant();
+  </script>
+</body>
+</html>
