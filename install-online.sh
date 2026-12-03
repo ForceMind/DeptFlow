@@ -4,8 +4,8 @@ set -euo pipefail
 umask 077
 readonly source_repository=https://github.com/ForceMind/DeptFlow.git
 readonly dev_ref=refs/remotes/origin/dev
-readonly default_revision=53542dbec2cdc61585ce0bd21dcfe50de723632a
-readonly default_release_image=ghcr.io/forcemind/deptflow@sha256:52fd2661d86f5cadd814a66ebbf9ee642e46dd2767c2e2fbbb3abdf9f19fa1fb
+readonly default_revision=4cf8b3135f47998144b95f05cfab75cb62a0ce5f
+readonly default_release_image=ghcr.io/forcemind/deptflow@sha256:e3d8b2c195cce2ceb731f041ca59c00d9fff1e437cd75abfb9b483f300fe7fc2
 revision=$default_revision
 release_image=''
 source_ref=$dev_ref
@@ -202,10 +202,20 @@ if [[ -n $release_image ]]; then
   # Published checkouts always request a pull. Reuse only the exact local digest
   # during installation; deploy.sh still verifies the image's source revision.
   export DEPTFLOW_PINNED_IMAGE="$release_image"
+  export DEPTFLOW_PINNED_TAG="${release_image%@*}:sha-$selected"
   docker() {
-    if [[ ${1:-} == pull && $# == 2 && $2 == "$DEPTFLOW_PINNED_IMAGE" ]] &&
-       command docker image inspect "$2" >/dev/null 2>&1; then
-      printf '使用本机已缓存的固定镜像：%s\n' "$2"
+    if [[ ${1:-} == pull && $# == 2 && $2 == "$DEPTFLOW_PINNED_IMAGE" ]]; then
+      if command docker image inspect "$2" >/dev/null 2>&1; then
+        printf '使用本机已缓存的固定镜像：%s\n' "$2"
+        return 0
+      fi
+      if command docker "$@"; then return 0; fi
+      printf '%s\n' '尝试按提交标签取得镜像，然后核对固定摘要。'
+      command docker pull "$DEPTFLOW_PINNED_TAG" || return
+      if ! command docker image inspect "$2" >/dev/null 2>&1; then
+        printf '%s\n' '下载的镜像未匹配固定摘要，部署已停止。' >&2
+        return 1
+      fi
       return 0
     fi
     command docker "$@"

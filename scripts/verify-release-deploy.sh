@@ -62,6 +62,10 @@ if [[ $1 == pull && ${DEPTFLOW_TEST_BLOCK_PULL:-0} == 1 ]]; then
   printf '%s\n' 'Image deployment attempted to pull again despite the cached digest.' >&2
   exit 1
 fi
+if [[ $1 == pull && ${DEPTFLOW_TEST_FAIL_DIGEST_PULL:-0} == 1 && $2 == *@sha256:* ]]; then
+  printf '%s\n' 'Fixture: digest endpoint unavailable.' >&2
+  exit 1
+fi
 exec "$DEPTFLOW_REAL_DOCKER" "$@"
 GUARD
 chmod +x "$RUNNER_TEMP/deptflow-docker-guard/docker"
@@ -78,11 +82,15 @@ if [[ $mode == upgrade ]]; then
   [[ $(docker network inspect -f '{{.Id}}' deptflow_frontend) == "$old_frontend" ]]
 elif [[ $mode == public ]]; then
   first_log="$RUNNER_TEMP/deptflow-interrupted-install.log"
-  if ACCOUNT_PASSWORD=short bash <(cat "$RELEASE_ENTRY") --directory "$target" > "$first_log" 2>&1; then
+  if ACCOUNT_PASSWORD=short DEPTFLOW_TEST_FAIL_DIGEST_PULL=1 bash <(cat "$RELEASE_ENTRY") \
+      --directory "$target" > "$first_log" 2>&1; then
     printf '%s\n' 'Installation unexpectedly accepted a short initial password.' >&2
     exit 1
   fi
-  if ! grep -Fq '口令至少 12 个字符' "$first_log"; then cat "$first_log" >&2; exit 1; fi
+  if ! grep -Fq '尝试按提交标签取得镜像' "$first_log" || ! grep -Fq '口令至少 12 个字符' "$first_log"; then
+    cat "$first_log" >&2
+    exit 1
+  fi
   first_state=$(state_signature)
   DEPTFLOW_TEST_BLOCK_PULL=1 python3 "$checkout/scripts/verify-password-tty.py" "$RELEASE_ENTRY" --directory "$target"
   [[ $(state_signature) == "$first_state" ]]

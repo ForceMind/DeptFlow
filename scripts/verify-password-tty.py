@@ -70,6 +70,12 @@ def run_installer(arguments, cancel=False):
             assert os.waitstatus_to_exitcode(status) == 0, "Valid password did not complete installation"
             assert transcript.count(PROMPT) == 4, "Each invalid password must re-prompt in place"
             assert transcript.count(REQUIREMENTS) == 3, "Missing password validation feedback"
+    except AssertionError:
+        details = bytes(transcript)
+        for secret in (*WRONG_ATTEMPTS, PASSWORD):
+            details = details.replace(secret, b"[redacted]")
+        sys.stderr.write(details.decode(errors="replace")[-5000:])
+        raise
     finally:
         os.close(terminal)
         if not waited:
