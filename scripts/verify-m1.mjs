@@ -779,6 +779,7 @@ try {
   await verifyReportEditions(m2, reportSpace, imported, analysis);
   await verifyAiSettings(m2, reportSpace, imported, dbUrl.href);
   await verifyOrganizationJoin({ ...m2, ob, viewer }, dbUrl.href);
+  console.log(script("--experimental-transform-types", ["scripts/verify-ops.mjs"]));
   account(
     "reset-password",
     ["--email", editor.email],

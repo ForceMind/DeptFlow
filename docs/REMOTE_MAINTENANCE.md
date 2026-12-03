@@ -1,0 +1,70 @@
+# DeptFlow 远程维护
+
+生产启用依赖已发布且包含本功能的 DeptFlow 固定镜像、既有 DeptFlow 部署、同机 Cloudflare Tunnel，以及有 Docker 本地权限的专用宿主执行器。维护服务独立启用，工作台和数据库继续使用自己的部署配置。宿主执行器使用 Node.js 22.12 以上版本及现有部署脚本的 Linux 工具，应用镜像由 Actions 构建。生产接入需要经营者配置真实域名、签名信任根和 Access 服务身份。
+
+## 本机隔离与 Tunnel
+
+在部署 checkout 的 `.local/ops/` 下准备以下目录。宿主执行器由部署管理员运行。维护容器使用 UID/GID `1000:1000`，只需要读取策略和状态、写入请求信箱。`policy`、`public`、`public/jobs` 和 `progress` 由部署管理员持有，组设为 `1000`，目录模式设为 `2750`，策略文件使用 `0640`。`inbox` 采用同组的 `2770`，`backups` 仅部署管理员可读写（`0700`）。备份目录和 Docker socket 位于维护容器挂载范围之外。
+
+将下列结构写入 `policy/config.json`，替换示例团队名、Audience、Client ID 和实例名。选用一个空闲的宿主回环端口，与工作台的回环端口分别配置。实例权限以当前文件映射为准。禁用时可移除该 Client ID，同时在 Cloudflare Access 撤销服务令牌。服务令牌密码由调用方的密钥存储提供。
+
+```json
+{
+  "instanceId": "deptflow-example",
+  "port": 8171,
+  "teamDomain": "example-team.cloudflareaccess.com",
+  "audience": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "services": {
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.access": ["diagnostics:read"],
+    "cccccccccccccccccccccccccccccccc.access": ["diagnostics:read", "deploy:write"]
+  }
+}
+```
+
+管理主机名在现有 Tunnel 增加一条独立规则，目标为 `http://127.0.0.1:8171`。为同一主机名配置独立的 Access 应用和 Service Auth 策略。监听器固定绑定 IPv4 回环，业务应用和管理服务均通过 Tunnel 的出站连接访问。以下为本地管理的 Tunnel 规则示例，追加在现有 catch-all 之前。[Cloudflare Tunnel 规则](https://developers.cloudflare.com/tunnel/features/locally-managed-tunnels/configuration-file/) · [Access 服务令牌](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/)
+
+```yaml
+- hostname: ops.example.com
+  service: http://127.0.0.1:8171
+```
+
+## 签名发布清单与启动
+
+签名者在可信发布流程核对 Actions 验收、目标平台、完整源码 SHA 和 GHCR 摘要。只批准包含远程维护恢复点实现的版本，填写 `deployProtocol: 1`。每个版本使用独立的 `id`。没有获批升级时，可签名一个 `releases: []` 的清单，先开放诊断能力。以下清单展示格式和示例占位值。
+
+```json
+{
+  "schema": 1,
+  "repository": "https://github.com/ForceMind/DeptFlow.git",
+  "releases": [{
+    "id": "example-0.7.0",
+    "version": "0.7.0",
+    "sourceSha": "0123456789abcdef0123456789abcdef01234567",
+    "imageDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "platform": "linux/amd64",
+    "deployProtocol": 1
+  }]
+}
+```
+
+用 Ed25519 对 `releases.json` 的原始字节签名，保存公钥为 `release-key.pem`，签名以 Base64 文本保存为 `releases.sig`，三者放在 `policy` 目录。公钥由部署管理员安装，签名私钥留在签名环境。以下命令在签名环境运行。[OpenSSL Ed25519 签名](https://docs.openssl.org/3.1/man1/openssl-pkeyutl/)
+
+```bash
+openssl pkey -in release-signing-key.pem -pubout -out release-key.pem
+openssl pkeyutl -sign -rawin -inkey release-signing-key.pem -in releases.json | openssl base64 -A > releases.sig
+```
+
+使用固定摘要启动独立维护容器。`start-ops.sh` 根据部署 checkout 选择专用 Compose 项目名。把下面的变量替换为已发布且经 Actions 验收的维护镜像。宿主执行器以约十秒间隔运行，推荐用独立的 systemd timer，服务启用 `KillMode=control-group`。如上次任务仍在运行，`flock` 跳过本次周期。执行器和监听器可以独立停止。
+
+```bash
+DEPLOY_OPS_IMAGE='ghcr.io/forcemind/deptflow@sha256:<digest>' bash scripts/start-ops.sh
+flock -n .local/ops/worker.lock node scripts/ops-worker.mjs
+```
+
+## 诊断、升级与恢复
+
+- `GET /v1/status` 读取实际工作台容器及 PostgreSQL 容器的健康。正式固定镜像通过实际镜像 ID 读取 OCI 提交标记和固定摘要，运行版本从容器内的构建包读取。发布清单中的版本优先按 `id` 识别。旧固定版本若尚未列入清单，可使用运行源码 SHA 作为基线标识。状态过期时健康显示 `unknown`。
+- `POST /v1/upgrades` 使用 `GET /v1/releases` 返回的 `releaseId` 和状态中的 `expectedCurrentReleaseId`。提交时提供 `Idempotency-Key`。执行器重新核对请求身份、签名清单和实际运行基线，安装器在现有部署锁内再次核对固定摘要、提交、端口和归属。仅允许既有 checkout 的同源快进升级。
+- 在修改部署状态或迁移前，执行器保存 `.local/ops/backups/<jobId>/database.dump`、原 `deploy.env`、原源码提交和校验和。备份含恢复数据库角色和原 AI 密钥所需的配置，按生产机密保存并为工作台数据准备磁盘空间。只有 `pg_restore --list` 和写盘完成后，执行器才进入迁移。
+- 故障发生在迁移阶段或之后会标记 `needs_recovery`，并阻止后续远程升级。管理员应在原部署锁保护下对照最后阶段、实际镜像、数据库迁移及备份，然后按既有恢复流程人工处理。恢复完成并核对实际版本后，由部署管理员处理 `public/recovery.json`。诊断可继续读取状态及脱敏摘要。
+- 用两个受控 Access 服务身份验证可读状态、诊断身份写入返回 `403`、撤销权限后请求被拒。真实 Tunnel 与 CDN 到源站的访问路径需要在目标主机完成验收。

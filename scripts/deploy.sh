@@ -60,19 +60,33 @@ exec 7>>"/tmp/deptflow-image-${image_lock}.lock"
 flock -n 7 || { printf '%s\n' '该镜像正在构建；本次停止。' >&2; exit 1; }
 source scripts/deploy-ownership.sh
 assert_deployment_ownership
+source scripts/deploy-ops.sh
+if [[ -n ${DEPTFLOW_OPS_JOB_ID:-} ]]; then
+  ops_check_baseline || { printf '%s\n' '远程升级的运行基线或端口无法确认。' >&2; exit 1; }
+fi
 runtime_image=$image
 if [[ -n $release_image ]]; then
   revision=$(git rev-parse --verify HEAD)
+  ops_phase pull
   printf '拉取固定生产镜像：%s\n' "$release_image"
   docker pull "$release_image"
   image_revision=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$release_image")
   [[ $image_revision == "$revision" ]] || {
     printf '%s\n' '镜像提交与当前 checkout 不一致；部署已停止。' >&2; exit 1;
   }
+  if [[ -n ${DEPTFLOW_OPS_JOB_ID:-} ]]; then
+    image_source=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.source"}}' "$release_image")
+    [[ $image_source == 'https://github.com/ForceMind/DeptFlow' ]] || {
+      printf '%s\n' '远程维护仅部署官方构建来源的镜像。' >&2; exit 1;
+    }
+  fi
   runtime_image=$release_image
 else
   printf '%s\n' '构建当前 checkout 的生产镜像……'
   docker build --tag "$image" --label "io.deptflow.checkout=$checkout_id" .
+fi
+if [[ -n ${DEPTFLOW_OPS_JOB_ID:-} ]]; then
+  ops_save_recovery_point
 fi
 docker run --rm --user "$(id -u):$(id -g)" \
   --mount "type=bind,src=$PWD/.local/server,dst=/state" \
@@ -111,6 +125,7 @@ save_app_port() {
 assert_deployment_ownership
 save_app_port
 "${compose[@]}" up -d --wait --wait-timeout 180 db
+ops_phase migrate
 "${compose[@]}" run --rm -T migrate
 bootstrap_args=()
 if [[ ${ACCOUNT_PASSWORD+x} ]]; then bootstrap_args+=(-e ACCOUNT_PASSWORD); fi
@@ -120,11 +135,13 @@ else
   "${compose[@]}" run --rm -T "${bootstrap_args[@]}" bootstrap
 fi
 app_status=0
+ops_phase start
 "${compose[@]}" up -d --wait --wait-timeout 240 app || app_status=$?
 # Preserve the allocation even if health checks fail, so retry keeps this port.
 save_app_port
 (( app_status == 0 )) || exit "$app_status"
 port=$(sed -n 's/^APP_PORT=//p' "$env_file")
 [[ "$port" =~ ^[0-9]+$ ]] || { printf '%s\n' '未能确认并保存应用端口；部署已停止。' >&2; exit 1; }
+ops_phase health_check
 printf '容器与数据库健康检查已通过。HTTPS 反代上游：http://127.0.0.1:%s\n' "$port"
 "${compose[@]}" ps

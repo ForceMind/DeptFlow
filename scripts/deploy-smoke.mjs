@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
+import { verifyOpsHost } from "./verify-ops-host.mjs";
 
 const saved = Object.fromEntries((await readFile(new URL("../.local/server/deploy.env", import.meta.url), "utf8")).trim().split("\n").map((line) => {
   const at = line.indexOf("="); return [line.slice(0, at), line.slice(at + 1)];
@@ -63,3 +64,4 @@ assert.equal((await request("GET", undefined, cookie)).status, 200);
 assert.equal((await request("DELETE", undefined, cookie)).status, 200);
 assert.equal((await request("GET", undefined, cookie)).status, 401);
 console.log("Docker deployment smoke passed: authentication, administrator membership, origin denial and session revocation.");
+if (process.env.GITHUB_ACTIONS === "true" && !proxy) await verifyOpsHost(saved);

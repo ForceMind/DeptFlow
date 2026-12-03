@@ -122,8 +122,8 @@ M0 0.1.0 的启动与两条操作路径见 [README](../README.md)。示例中林
 | 步骤 | 当前验收条件 | 状态 |
 | --- | --- | --- |
 | 激活后端 | 核验后签发，重签使旧凭据失效，事务内创建账号和普通成员，覆盖并发与已有邮箱竞争 | [GitHub Actions 已通过](https://github.com/ForceMind/DeptFlow/actions/runs/47177252989) |
-| 正式页面 | 真实 AI 保存、测试和分配，真实成员提交、核验、签发和激活；移动导航、任务、项目、周报及构建版本由 Actions 浏览器验证 | 已接入，待 Actions 浏览器验收 |
-| 远程维护 | 独立回环入口验证 Access 服务身份，无业务容器 Docker 权限；读取实际运行版本，升级复核基线、固定发布、恢复点与锁，保留任务和审计 | 待实施 |
+| 正式页面 | 真实 AI 保存、测试和分配，真实成员提交、核验、签发和激活；移动导航、任务、项目、周报及构建版本由 Actions 浏览器验证 | [GitHub Actions Chromium 已通过](https://github.com/ForceMind/DeptFlow/actions/runs/47179954490)。模型查询和测试使用合成数据，保存与分配使用 PostgreSQL |
+| 远程维护 | 独立回环入口验证 Access 服务身份，无业务容器 Docker 权限；读取实际运行版本，升级复核基线、固定发布、恢复点与锁，保留任务和审计 | 已实现，待 Actions 验收 |
 
 #### 视觉稿 · 已确认
 
@@ -174,6 +174,6 @@ AI 后端第一步已接上模型列表和合成测试。草稿可直接检查�
 
 组织加入基础后端已通过 [Actions 的 PostgreSQL 集成验证](https://github.com/ForceMind/DeptFlow/actions/runs/47174513652)。管理员可管理申请链接，匿名和已登录人员可提交，管理员可以拒绝申请或批准已有账号加入为普通成员。已验证链接撤销竞争、重复申请、并发审批、角色及组织隔离和重启后的回读。新账号批准与激活按确认后的身份核验流程继续。
 
-远程维护的 Cloudflare Access 校验组件已通过 [Actions 类型检查与单元测试](https://github.com/ForceMind/DeptFlow/actions/runs/47175087435)。合成用例覆盖实例专用 Audience、签名和时间声明、公钥轮换、上游故障与诊断身份的权限隔离。维护监听器、实际诊断端点、升级执行器和生产 Tunnel 接入仍待实施。
+远程维护的 Cloudflare Access 校验组件已通过 [Actions 类型检查与单元测试](https://github.com/ForceMind/DeptFlow/actions/runs/47175087435)。独立维护监听器与宿主执行器已接入，签名发布与恢复点沿用既有安装锁和检查。启用和恢复入口见[远程维护手册](REMOTE_MAINTENANCE.md)。生产 Tunnel 尚未接入。
 
 界面实现从上方已批准的线稿和契约继续。远程维护使用固定本机执行器，读取运行容器而非配置中的待部署版本；升级锁内复核基线并先保存数据库及配置恢复点，再进入迁移。管理入口的真实域名及凭据安排在生产接入阶段确定。

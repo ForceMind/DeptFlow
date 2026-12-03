@@ -124,10 +124,16 @@ if [[ -e $directory ]]; then
   [[ -z $worktree_status ]] || fail '已有仓库有未提交或未跟踪文件；请先自行处理，不会 stash/reset/clean。'
   fetch_source "$directory"
   selected=$(select_revision "$directory")
+  if [[ -n ${DEPTFLOW_OPS_JOB_ID:-} ]]; then
+    [[ -f $directory/.local/server/deploy.env && -n $release_image ]] || fail '远程维护只能升级已有的固定镜像部署。'
+    git -C "$directory" cat-file -e "$selected:scripts/deploy-ops.sh" || fail '目标版本不支持远程升级恢复点。'
+    git -C "$directory" grep -qF 'ops_save_recovery_point' "$selected" -- scripts/deploy.sh || fail '目标版本不支持远程升级阶段跟踪。'
+  fi
   git -C "$directory" merge-base --is-ancestor HEAD "$selected" || fail '本地提交无法快进到目标版本；不自动降级或覆盖本地历史。'
   # Public source files must be readable by the image and database users.
   (umask 022; git -C "$directory" merge --ff-only "$selected")
 else
+  [[ -z ${DEPTFLOW_OPS_JOB_ID:-} ]] || fail '远程维护不能创建新实例。'
   temporary_directory=$(mktemp -d "$parent/.deptflow-install.XXXXXXXX")
   repository="$temporary_directory/checkout"
   (umask 022; git init --quiet "$repository")

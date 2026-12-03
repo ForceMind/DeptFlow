@@ -1,0 +1,25 @@
+name: ${DEPLOY_OPS_PROJECT:?Set a unique DeptFlow maintenance project name}
+services:
+  ops:
+    image: ${DEPLOY_OPS_IMAGE:?Set a pinned DeptFlow image digest}
+    command: [node, --experimental-transform-types, scripts/ops-server.mjs, /ops]
+    user: "1000:1000"
+    init: true
+    restart: unless-stopped
+    network_mode: host
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    mem_limit: 192m
+    logging:
+      options: { max-size: 10m, max-file: "3" }
+    healthcheck:
+      test: [CMD, node, -e, "const {port}=require('/ops/policy/config.json'); fetch('http://127.0.0.1:'+port+'/v1/status',{signal:AbortSignal.timeout(2000)}).then(r=>{process.exitCode=r.status===401?0:1},()=>{process.exitCode=1})"]
+      interval: 3s
+      timeout: 3s
+      retries: 6
+    volumes:
+      - ${DEPLOY_OPS_DIR:?Set the absolute maintenance state directory}/policy:/ops/policy:ro
+      - ${DEPLOY_OPS_DIR}/public:/ops/public:ro
+      - ${DEPLOY_OPS_DIR}/progress:/ops/progress:ro
+      - ${DEPLOY_OPS_DIR}/inbox:/ops/inbox
