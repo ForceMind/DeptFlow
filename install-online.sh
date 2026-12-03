@@ -36,7 +36,8 @@ docker compose version >/dev/null || fail '需要 Docker Compose v2。'
 docker info >/dev/null 2>&1 || fail '当前用户无法连接 Docker daemon；请先核对 Docker 服务及账号权限。'
 same_origin() {
   local actual
-  actual=$(git -C "$1" remote get-url origin 2>/dev/null) || return 1
+  # Origin identity is the stored URL. Git may rewrite the URL used for transport.
+  actual=$(git -C "$1" config --local --get-all remote.origin.url 2>/dev/null) || return 1
   [[ $actual == "$source_repository" || $actual == https://github.com/ForceMind/DeptFlow ]]
 }
 if [[ -z $directory ]]; then

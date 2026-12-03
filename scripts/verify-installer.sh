@@ -90,7 +90,14 @@ bash "$installer" --directory "$target" --revision dev
 [[ $(git -C "$target" rev-parse HEAD) == "$second" ]]
 cmp "$test_root/config-before" "$target/.local/server/deploy.env"
 # Auto-detect the current same-origin repository without needing HOME or a path.
-(cd "$target" && bash "$installer" --revision "$second")
+# A Git transport rewrite must not change which checkout is accepted.
+rewrite_key=url.https://mirror.example.test/https://github.com/.insteadOf
+git -C "$target" config --local "$rewrite_key" https://github.com/
+[[ $(git -C "$target" remote get-url origin) == https://mirror.example.test/https://github.com/ForceMind/DeptFlow.git ]]
+(cd "$target" && HOME="$test_root" bash "$installer" --revision "$second")
+[[ ! -e "$test_root/deptflow" ]]
+[[ $(git -C "$target" config --local --get "$rewrite_key") == https://github.com/ ]]
+git -C "$target" config --local --unset "$rewrite_key"
 [[ $(wc -l < "$INSTALLER_TEST_LOG") -eq 3 ]]
 expect_failure() {
   if bash "$installer" "$@" > "$test_root/rejected.log" 2>&1; then
@@ -106,7 +113,11 @@ printf 'user untracked file\n' > "$target/untracked.txt"
 expect_failure --directory "$target"
 rm -- "$target/untracked.txt"
 git -C "$target" remote set-url origin https://github.com/example/unrelated.git
+rewrite_key=url.https://github.com/ForceMind/DeptFlow.git.insteadOf
+git -C "$target" config --local "$rewrite_key" https://github.com/example/unrelated.git
+[[ $(git -C "$target" remote get-url origin) == https://github.com/ForceMind/DeptFlow.git ]]
 expect_failure --directory "$target"
+git -C "$target" config --local --unset "$rewrite_key"
 git -C "$target" remote set-url origin https://github.com/ForceMind/DeptFlow.git
 mkdir "$test_root/user-directory"
 printf 'keep this user file\n' > "$test_root/user-directory/important.txt"
@@ -159,4 +170,4 @@ for prompt in 'HTTPS 访问地址（例如 https://deptflow.example.com）：' '
   grep -Fq "$prompt" "$test_root/interactive.log" || { printf 'Missing installer prompt: %s\n' "$prompt" >&2; exit 1; }
 done
 [[ $(wc -l < "$INSTALLER_TEST_LOG") -eq 6 ]]
-printf '%s\n' 'Installer contract passed: visible interactive prompts, default release pin, verified revision install, fast-forward upgrade, configuration preservation and mirror failover.'
+printf '%s\n' 'Installer contract passed: visible prompts, pinned release, origin verification with URL rewrites, fast-forward update, configuration preservation and mirror failover.'
