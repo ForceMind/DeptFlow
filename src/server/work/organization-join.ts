@@ -6,8 +6,9 @@ import { pool, transaction } from "../db";
 import { HttpError, readJson } from "../http";
 import { orgRole } from "./service";
 import { validId } from "./validation";
+import { activationRequired, addJoinedMember, issueActivation, joinTokenInput } from "./join-activation";
 
-const token = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+const token = joinTokenInput;
 const linkInput = z.object({ joinToken: token }).strict();
 const newApplicant = linkInput.extend({
   name: z.string().trim().min(1).max(120),
@@ -75,12 +76,13 @@ export async function submitJoinApplication(request: Request, raw: unknown) {
 
 export async function joinApplicationStatus(raw: unknown) {
   const { receipt } = z.object({ receipt: token }).strict().parse(raw);
-  const result = await pool().query<{ status: string }>(
-    `SELECT status FROM organization_join_applications
+  const result = await pool().query<{ status: string; activationRequired: boolean }>(
+    `SELECT status,(${activationRequired}) AS "activationRequired" FROM organization_join_applications
      WHERE receipt_hash=$1 AND submitted_at>now() - interval '30 days'`,
     [tokenDigest(receipt)],
   );
-  return { status: result.rows[0]?.status ?? "pending" };
+  const item = result.rows[0];
+  return item?.activationRequired ? item : { status: item?.status ?? "pending" };
 }
 
 async function requireJoinAdmin(db: PoolClient, org: string, actor: string) {
@@ -136,19 +138,22 @@ export async function joinLinks(request: Request, actor: string, org: string, pa
 }
 
 const applicationFields = `id,name,email,status,revision,submitted_at AS "submittedAt",decided_at AS "decidedAt",
-  decided_by AS "decidedBy", CASE WHEN user_id IS NULL THEN 'new' ELSE 'existing' END AS "applicantType"`;
+  decided_by AS "decidedBy", CASE WHEN user_id IS NULL THEN 'new' ELSE 'existing' END AS "applicantType",
+  (${activationRequired}) AS "activationRequired"`;
 
 export async function reviewJoinApplications(request: Request, actor: string, org: string, path: string[]) {
   const id = path[1];
-  const decision = path.length === 3 && id && validId(id) && path[2] === "decision";
-  if (path.length !== 1 && !decision) throw new HttpError(404, "未找到资源。");
-  if (request.method !== (decision ? "POST" : "GET"))
+  const decision = path.length === 3 && path[2] === "decision";
+  const reissue = path.length === 4 && path[2] === "activation" && path[3] === "reissue";
+  if (path.length !== 1 && (!id || !validId(id) || (!decision && !reissue)))
+    throw new HttpError(404, "未找到资源。");
+  if (request.method !== (decision || reissue ? "POST" : "GET"))
     throw new HttpError(405, "此资源不支持该操作。");
   const raw = decision ? await readJson(request, 1024) : undefined;
 
   return transaction(async (db) => {
     await requireJoinAdmin(db, org, actor);
-    if (!decision) {
+    if (!decision && !reissue) {
       const params = new URL(request.url).searchParams;
       const status = statuses.parse(params.get("status") ?? "pending");
       const cursor = z.string().uuid().nullable().parse(params.get("cursor"));
@@ -162,34 +167,35 @@ export async function reviewJoinApplications(request: Request, actor: string, or
       return { items: rows.slice(0, 50), nextCursor: rows.length > 50 ? rows[49]!.id : null };
     }
 
-    const input = decisionInput.parse(raw);
-    const { rows: [current] } = await db.query<{ user_id: string | null; revision: number; status: string }>(
-      `SELECT user_id,revision,status FROM organization_join_applications
+    const { rows: [current] } = await db.query<{ user_id: string | null; email: string; revision: number; status: string }>(
+      `SELECT user_id,email,revision,status FROM organization_join_applications
        WHERE organization_id=$1 AND id=$2 FOR UPDATE`,
       [org, id],
     );
-    if (!current) throw new HttpError(404, "未找到申请。");
+    if (!current || !id) throw new HttpError(404, "未找到申请。");
+    if (reissue) {
+      const eligible = await db.query(
+        `SELECT 1 FROM organization_join_applications WHERE organization_id=$1 AND id=$2 AND (${activationRequired})`,
+        [org, id],
+      );
+      if (!eligible.rowCount) throw new HttpError(409, "只有已批准且待激活的新账号可以重新签发链接。", "ACTIVATION_UNAVAILABLE");
+      return issueActivation(db, request, org, id, actor, current.email);
+    }
+    const input = decisionInput.parse(raw);
     if (current.status !== "pending" || current.revision !== input.revision)
       throw new HttpError(409, "申请已被处理，请刷新后查看。", "APPLICATION_ALREADY_DECIDED");
     if (input.decision === "approve") {
-      if (!current.user_id)
-        throw new HttpError(409, "新账号申请暂不能批准，申请仍保留在待审列表。", "ACTIVATION_UNAVAILABLE");
-      const added = await db.query(
-        `INSERT INTO org_members(organization_id,user_id) VALUES($1,$2)
-         ON CONFLICT (organization_id,user_id) DO NOTHING`,
-        [org, current.user_id],
-      );
-      if (added.rowCount)
-        await db.query(
-          `INSERT INTO member_audit(id,organization_id,actor_id,user_id,action) VALUES($1,$2,$3,$4,'add')`,
-          [randomUUID(), org, actor, current.user_id],
-        );
+      if (current.user_id) await addJoinedMember(db, org, actor, current.user_id);
+      else if (!input.identityConfirmed)
+        throw new HttpError(422, "请先核验申请人的邮箱归属。", "IDENTITY_CHECK_REQUIRED");
     }
     const result = await db.query(
       `UPDATE organization_join_applications SET status=$3,decided_by=$4,decided_at=now(),revision=revision+1
        WHERE organization_id=$1 AND id=$2 RETURNING ${applicationFields}`,
       [org, id, input.decision === "approve" ? "approved" : "rejected", actor],
     );
+    if (input.decision === "approve" && !current.user_id)
+      return { ...result.rows[0], ...await issueActivation(db, request, org, id, actor, current.email) };
     return result.rows[0];
   });
 }

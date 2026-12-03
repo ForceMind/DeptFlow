@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import pg from "pg";
 
-export async function verifyOrganizationJoin({ request, object, a, b, oa, ob, legacy, viewer, restart }, databaseUrl) {
+export async function verifyOrganizationJoin({ request, object, actor, login, a, b, oa, ob, legacy, viewer, restart }, databaseUrl) {
   const own = `/api/orgs/${oa}`;
   const foreign = `/api/orgs/${ob}`;
   const links = `${own}/join-links`;
@@ -50,7 +50,7 @@ export async function verifyOrganizationJoin({ request, object, a, b, oa, ob, le
   await request(viewer, "GET", queue, undefined, 403);
   await request(b, "GET", queue, undefined, 404);
   await request(b, "POST", `${foreign}/join-applications/${oldItem.id}/decision`, approve(oldItem), 404);
-  await request(a, "POST", decide(newItem), { ...approve(newItem), identityConfirmed: true }, 409);
+  assert.equal((await object(a, "POST", decide(newItem), approve(newItem), 422)).code, "IDENTITY_CHECK_REQUIRED");
   assert.equal((await object(null, "POST", status, { receipt: first.receipt })).status, "pending");
 
   const revoked = await object(a, "POST", revokedPath, {});
@@ -77,6 +77,46 @@ export async function verifyOrganizationJoin({ request, object, a, b, oa, ob, le
 
   const limited = await object(a, "POST", links, linkInput, 201);
   const limitedToken = new URL(limited.url).hash.slice(1);
+  const activate = "/api/join/activate";
+  const enrolled = actor("newly-activated@example.test");
+  const competing = actor("activation-competition@example.test");
+  const submitNew = (who) => object(null, "POST", apply, { joinToken: limitedToken, name: "新加入成员", email: who.email }, 202);
+  const enrollmentReceipt = await submitNew(enrolled);
+  await submitNew(competing);
+  const enrollmentQueue = await object(a, "GET", queue);
+  const enrollment = enrollmentQueue.items.find((item) => item.email === enrolled.email);
+  const competingApplication = enrollmentQueue.items.find((item) => item.email === competing.email);
+  const approval = await object(a, "POST", decide(enrollment), { ...approve(enrollment), identityConfirmed: true });
+  const initialUrl = new URL(approval.activationUrl);
+  assert.equal(initialUrl.pathname, "/join/activate");
+  assert.equal(initialUrl.search, "");
+  assert.equal((await readReceipt(enrollmentReceipt)).activationRequired, true);
+  await request(null, "POST", "/api/session", { email: enrolled.email, password: enrolled.password }, 401);
+  const renewal = `${queue}/${enrollment.id}/activation/reissue`;
+  await request(viewer, "POST", renewal, undefined, 403);
+  await request(b, "POST", `${foreign}/join-applications/${enrollment.id}/activation/reissue`, undefined, 404);
+  const replacement = await object(a, "POST", renewal);
+  const activationToken = new URL(replacement.activationUrl).hash.slice(1);
+  const activation = { activationToken, password: enrolled.password };
+  assert.equal((await object(null, "POST", activate, { ...activation, activationToken: initialUrl.hash.slice(1) }, 410)).code, "ACTIVATION_UNAVAILABLE");
+  await request(null, "POST", activate, { ...activation, password: "短" }, 400);
+  await request(null, "POST", activate, activation, 403, { Origin: "https://wrong.example.test" });
+  const activations = await Promise.all([
+    request(null, "POST", activate, activation, [201, 410]),
+    request(null, "POST", activate, activation, [201, 410]),
+  ]);
+  assert.deepEqual(activations.map(({ response }) => response.status).sort(), [201, 410]);
+  const enrolledSession = await login(enrolled);
+  assert.equal(enrolledSession.organizations.find((organization) => organization.id === oa).role, "member");
+  assert.deepEqual(await readReceipt(enrollmentReceipt), { status: "approved" });
+  await request(a, "POST", renewal, undefined, 409);
+
+  const competingApproval = await object(a, "POST", decide(competingApplication), { ...approve(competingApplication), identityConfirmed: true });
+  await object(b, "POST", `${foreign}/members`, { name: "已有组织成员", email: competing.email, password: competing.password }, 201);
+  const competingToken = new URL(competingApproval.activationUrl).hash.slice(1);
+  assert.equal((await object(null, "POST", activate, { activationToken: competingToken, password: enrolled.password }, 409)).code, "ACCOUNT_ALREADY_EXISTS");
+  const original = await login(competing);
+  assert.deepEqual(original.organizations.map(({ id }) => id), [ob]);
   const raceLink = await object(a, "POST", links, linkInput, 201);
   const raceToken = new URL(raceLink.url).hash.slice(1);
   const racingApplicant = { ...anonymous, joinToken: raceToken, email: "racing-join@example.test" };
@@ -110,5 +150,6 @@ export async function verifyOrganizationJoin({ request, object, a, b, oa, ob, le
   }
   await restart();
   assert.equal((await readReceipt(applicant)).status, "approved");
-  console.log("PASS 组织申请链接、并发审批、匿名回执隔离与运行库审计");
+  await request(null, "POST", activate, activation, 410);
+  console.log("PASS 组织申请链接、并发审批与激活、原账号保护、匿名回执隔离与运行库审计");
 }

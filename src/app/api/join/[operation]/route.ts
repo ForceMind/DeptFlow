@@ -4,6 +4,7 @@ import {
   joinApplicationStatus,
   submitJoinApplication,
 } from "../../../../server/work/organization-join";
+import { activateJoinApplication } from "../../../../server/work/join-activation";
 
 export const runtime = "nodejs";
 
@@ -19,6 +20,8 @@ export async function POST(request: Request, context: Context): Promise<Response
       return json(await submitJoinApplication(request, await readJson(request, 4096)), 202);
     if (operation === "application-status")
       return json(await joinApplicationStatus(await readJson(request, 1024)));
+    if (operation === "activate")
+      return json(await activateJoinApplication(await readJson(request, 4096)), 201);
     throw new HttpError(404, "未找到资源。");
   } catch (error) {
     return errorResponse(error);
