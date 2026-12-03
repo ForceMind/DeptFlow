@@ -13,7 +13,8 @@ import { WeeklyPlan } from "./WeeklyPlan";
 import { TaskDeliveries } from "./TaskDeliveries";
 import { WeeklyReports } from "./WeeklyReports";
 import { Dashboard, type SpaceLink } from "./Dashboard";
-import { AiSettings } from "./AiSettings";
+import { AiProfiles } from "./AiProfiles";
+import { JoinApprovals } from "./JoinApprovals";
 import { request, errorText, type Failure } from "./api";
 
 type Org = { id: string; name: string; role: "admin" | "member" };
@@ -42,7 +43,7 @@ const labels: Record<Level, string> = {
 const stages = ["待立项", "开发", "测试", "已完成"];
 const statuses = ["待开始", "进行中", "已完成"];
 
-export default function LiveWorkspace() {
+export default function LiveWorkspace({ version }: { version: string }) {
   const [session, setSession] = useState<Session | null>(null);
   const [checking, setChecking] = useState(true);
   const [email, setEmail] = useState("");
@@ -68,6 +69,11 @@ export default function LiveWorkspace() {
   const [notice, setNotice] = useState("");
   const [refresh, setRefresh] = useState(0);
   const [dark, setDark] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [memberTab, setMemberTab] = useState<"roster" | "approval">("roster");
+  const openNav = useRef<HTMLButtonElement>(null);
+  const closeNav = useRef<HTMLButtonElement>(null);
+  const navigation = useRef<HTMLElement>(null);
   const epoch = useRef(0);
   const invalidate = () => {
     epoch.current += 1;
@@ -103,6 +109,31 @@ export default function LiveWorkspace() {
     resetView();
   };
 
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const media = window.matchMedia("(max-width: 800px)");
+    const close = () => { setDrawerOpen(false); requestAnimationFrame(() => openNav.current?.focus()); };
+    const onResize = () => { if (!media.matches) setDrawerOpen(false); };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") { event.preventDefault(); close(); }
+      if (event.key !== "Tab") return;
+      const focusable = navigation.current?.querySelectorAll<HTMLElement>("a[href], button:not(:disabled), select:not(:disabled)");
+      if (!focusable?.length) return;
+      const first = focusable.item(0);
+      const last = focusable.item(focusable.length - 1);
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+      if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+    };
+    closeNav.current?.focus();
+    media.addEventListener("change", onResize);
+    document.addEventListener("keydown", onKey);
+    return () => { media.removeEventListener("change", onResize); document.removeEventListener("keydown", onKey); };
+  }, [drawerOpen]);
+  function closeDrawer() {
+    if (!drawerOpen) return;
+    setDrawerOpen(false);
+    requestAnimationFrame(() => openNav.current?.focus());
+  }
   useEffect(() => {
     let active = true;
     request<Session>("/api/session")
@@ -213,6 +244,7 @@ export default function LiveWorkspace() {
   }
   function selectOrg(id: string) {
     setPanel(null);
+    setMemberTab("roster");
     invalidate();
     resetView();
     setItems([]);
@@ -396,22 +428,25 @@ export default function LiveWorkspace() {
               {busy ? "登录中…" : "登录"}
             </button>
           </form>
-          <a href="/demo">查看示例工作台</a>
+          <div className="live-actions"><a href="/join">申请加入组织</a><a href="/demo">查看示例工作台</a></div>
         </section>
       </main>
     );
   return (
     <div className={`live-shell ${dark ? "live-dark" : ""}`}>
-      <aside className="live-sidebar">
+      {drawerOpen && <div className="live-drawer-backdrop" aria-hidden="true" onClick={closeDrawer} />}
+      <aside ref={navigation} id="live-navigation" className={`live-sidebar${drawerOpen ? " live-sidebar-open" : ""}`}
+        role={drawerOpen ? "dialog" : undefined} aria-label={drawerOpen ? "工作台导航" : undefined} aria-modal={drawerOpen || undefined}>
         <div className="live-brand">
           <span className="live-mark">D</span> DeptFlow
         </div>
+        <button ref={closeNav} type="button" className="live-button live-drawer-close" onClick={closeDrawer}>关闭导航</button>
         <div className="live-org">
           <label htmlFor="live-org">当前组织</label>
           <select
             id="live-org"
             value={orgId}
-            onChange={(e) => selectOrg(e.target.value)}
+            onChange={(e) => { selectOrg(e.target.value); closeDrawer(); }}
           >
             <option value="" disabled>
               选择组织
@@ -424,7 +459,7 @@ export default function LiveWorkspace() {
           </select>
         </div>
         <p className="live-nav-label">工作空间</p>
-        <nav aria-label="层级导航">
+        <nav aria-label="层级导航" onClick={(event) => { if ((event.target as HTMLElement).closest("button:not(:disabled)")) closeDrawer(); }}>
           <button
             className={panel === "dashboard" ? "active" : ""}
             disabled={!orgId}
@@ -494,18 +529,22 @@ export default function LiveWorkspace() {
         <div className="live-sidebar-foot">
           <a href="/demo">查看示例工作台 →</a>
           <span>{session.user.name}</span>
-          <button onClick={logout} disabled={busy}>
+          <span className="live-build-version">v{version}</span>
+          <button onClick={() => { closeDrawer(); void logout(); }} disabled={busy}>
             退出
           </button>
         </div>
       </aside>
-      <main className="live-main">
+      <main className="live-main" inert={drawerOpen || undefined}>
         <header className="live-top">
-          <div>
+          <div className="live-top-context">
+            <button type="button" className="live-button live-drawer-toggle" ref={openNav} onClick={() => setDrawerOpen(true)} aria-controls="live-navigation" aria-expanded={drawerOpen}>打开导航</button>
+            <div>
             {session.organizations.find((org) => org.id === orgId)?.name ??
               "未选择组织"}{" "}
             {workspace && ` / ${workspace.name}`}{" "}
             {project && ` / ${project.name}`}
+            </div>
           </div>
           <button className="live-button" onClick={() => setDark(!dark)}>
             {dark ? "浅色主题" : "深色主题"}
@@ -513,9 +552,15 @@ export default function LiveWorkspace() {
         </header>
         <div className="live-content">
           {panel === "members" ? (
-            <Members key={base} base={base} />
+            <>
+              <div className="live-actions live-section" aria-label="成员管理视图">
+                <button className={`live-button${memberTab === "roster" ? " live-primary" : ""}`} aria-pressed={memberTab === "roster"} onClick={() => setMemberTab("roster")}>组织成员</button>
+                <button className={`live-button${memberTab === "approval" ? " live-primary" : ""}`} aria-pressed={memberTab === "approval"} onClick={() => setMemberTab("approval")}>加入审批</button>
+              </div>
+              {memberTab === "roster" ? <Members key={base} base={base} /> : <><h1>成员管理</h1><JoinApprovals key={base} base={base} /></>}
+            </>
           ) : panel === "ai-settings" ? (
-            <AiSettings key={base} base={base} />
+            <AiProfiles key={base} base={base} hasWorkspace={Boolean(workspace)} openReports={() => setPanel(workspace ? "reports" : "dashboard")} />
           ) : panel === "dashboard" ? (
             <Dashboard key={base} base={base} openSpace={openSpace} />
           ) : panel === "plan" && workspace ? (
@@ -600,7 +645,7 @@ export default function LiveWorkspace() {
                           : "，请联系有权限的成员创建。"}
                       </p>
                     ) : (
-                      <div className="live-table-wrap">
+                      <div className="live-table-wrap live-record-list">
                         <table>
                           <thead>
                             <tr>
@@ -628,7 +673,7 @@ export default function LiveWorkspace() {
                                     {row.name}
                                   </button>
                                 </td>
-                                <td>{row.description || "—"}</td>
+                                <td className="live-record-description">{row.description || "—"}</td>
                                 <td>
                                   <span className="live-badge">
                                     {row.access ??

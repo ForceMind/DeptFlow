@@ -1,4 +1,4 @@
-export type Failure = { status: number; message: string };
+export type Failure = { status: number; message: string; code?: string };
 export async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, {
     ...init,
@@ -6,10 +6,11 @@ export async function request<T>(url: string, init?: RequestInit): Promise<T> {
     cache: "no-store",
   });
   if (!response.ok) {
-    const data: { error?: string } = await response.json().catch(() => ({}));
+    const data: { error?: string; code?: string } = await response.json().catch(() => ({}));
     throw {
       status: response.status,
       message: data.error || `请求失败（${response.status}）`,
+      code: data.code,
     } satisfies Failure;
   }
   if (response.status === 204) return undefined as T;
