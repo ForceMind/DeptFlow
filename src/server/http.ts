@@ -4,6 +4,7 @@ export class HttpError extends Error {
   constructor(
     public readonly status: number,
     message: string,
+    public readonly code?: string,
   ) {
     super(message);
   }
@@ -18,7 +19,7 @@ export function json(value: unknown, status = 200): Response {
 
 export function errorResponse(error: unknown): Response {
   if (error instanceof HttpError)
-    return json({ error: error.message }, error.status);
+    return json({ error: error.message, ...(error.code ? { code: error.code } : {}) }, error.status);
   if (error instanceof ZodError)
     return json({ error: "请检查字段、长度与版本后重新提交。" }, 400);
   const id = crypto.randomUUID();

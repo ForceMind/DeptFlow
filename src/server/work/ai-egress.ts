@@ -56,7 +56,7 @@ export async function validatedAddresses(url: URL, resolver: AddressResolver = (
 
 // Resolve once, validate every answer, then connect only to one of those exact IPs.
 // HTTPS still verifies the certificate against the original hostname and keeps its SNI.
-export async function publicHttpsPost(url: URL, init: RequestInit, resolver?: AddressResolver): Promise<Response> {
+export async function publicHttpsRequest(url: URL, init: RequestInit & { method: "GET" | "POST" }, resolver?: AddressResolver): Promise<Response> {
   normalizeBaseUrl(url.href);
   // DNS may outlive an HTTP timeout; stop waiting without ever opening a socket.
   const addresses = await new Promise<Address[]>((resolve, reject) => {
@@ -70,7 +70,7 @@ export async function publicHttpsPost(url: URL, init: RequestInit, resolver?: Ad
   return new Promise<Response>((resolve, reject) => {
     const headers = Object.fromEntries(new Headers(init.headers).entries());
     const options: RequestOptions & { autoSelectFamily: false } = {
-      method: "POST", headers, agent: false, family: selected.family, autoSelectFamily: false,
+      method: init.method, headers, agent: false, family: selected.family, autoSelectFamily: false,
       lookup: (_hostname, _options, callback) => callback(null, selected.address, selected.family),
       signal: init.signal ?? undefined,
       rejectUnauthorized: true,
@@ -78,9 +78,15 @@ export async function publicHttpsPost(url: URL, init: RequestInit, resolver?: Ad
     const req = httpsRequest(url, options, (response) => {
       const chunks: Buffer[] = [];
       let bytes = 0;
-      if (!response.statusCode || response.statusCode < 200 || response.statusCode >= 300) {
+      const status = response.statusCode;
+      if (!status || status < 200 || status > 599) {
         response.destroy();
         reject(new Error("provider status"));
+        return;
+      }
+      if (status >= 300 || status === 204 || status === 205) {
+        response.destroy();
+        resolve(new Response(null, { status }));
         return;
       }
       response.on("data", (chunk: Buffer) => {
@@ -89,9 +95,15 @@ export async function publicHttpsPost(url: URL, init: RequestInit, resolver?: Ad
         chunks.push(chunk);
       });
       response.on("error", reject);
-      response.on("end", () => resolve(new Response(new Uint8Array(Buffer.concat(chunks)), { status: response.statusCode })));
+      response.on("end", () => resolve(new Response(new Uint8Array(Buffer.concat(chunks)), { status })));
     });
     req.on("error", reject);
-    req.end(init.body as string);
+    req.end(init.method === "POST" ? init.body as string : undefined);
   });
+}
+
+export async function publicHttpsPost(url: URL, init: RequestInit, resolver?: AddressResolver): Promise<Response> {
+  const response = await publicHttpsRequest(url, { ...init, method: "POST" }, resolver);
+  if (!response.ok) throw new Error("provider status");
+  return response;
 }
