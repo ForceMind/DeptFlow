@@ -1,7 +1,9 @@
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
-import metadata from "../package.json";
+
+const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string };
 
 const mobile = { width: 390, height: 844 };
 
@@ -65,7 +67,7 @@ test("手机完成申请、核验发链接、激活和登录", async ({ page, br
     await signIn(applicant, email, password);
     await expect(applicant.getByRole("heading", { name: "工作空间", exact: true })).toBeVisible();
     await applicant.getByRole("button", { name: "打开导航" }).click();
-    await expect(applicant.getByRole("dialog", { name: "工作台导航" })).toContainText(`v${metadata.version}`);
+    await expect(applicant.getByRole("dialog", { name: "工作台导航" })).toContainText(`v${version}`);
     await expect(applicant.getByRole("button", { name: "成员管理" })).toHaveCount(0);
     await applicant.keyboard.press("Escape");
     await expect(applicant.getByRole("button", { name: "打开导航" })).toBeFocused();
