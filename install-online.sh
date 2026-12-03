@@ -130,7 +130,7 @@ if [[ ! -f $directory/.local/server/deploy.env ]]; then
   prompt() {
     local key=$1 label=$2 value
     if [[ -z ${!key:-} ]]; then
-      if ! { read -r -p "$label：" value </dev/tty; } 2>/dev/null; then
+      if ! read -r -p "$label：" value </dev/tty; then
         fail "非交互环境须显式设置 $key。"
       fi
       [[ -n $value ]] || fail "$key 不能为空。"

@@ -19,6 +19,7 @@ printf '.local/\n' > "$test_root/source/.gitignore"
 cat > "$test_root/source/scripts/deploy.sh" <<'STUB'
 #!/usr/bin/env bash
 set -euo pipefail
+[[ "$APP_ORIGIN|$ADMIN_EMAIL|$ADMIN_NAME|$ORGANIZATION_NAME" == "$INSTALLER_EXPECTED_PROFILE" ]]
 mkdir -p .local/server
 if [[ ! -f .local/server/deploy.env ]]; then
   printf '%s\n' 'PRESERVED_CONFIG=fixture-only' > .local/server/deploy.env
@@ -77,6 +78,7 @@ chmod +x "$test_root/bin/git" "$test_root/bin/docker"
 export PATH="$test_root/bin:$PATH"
 export APP_ORIGIN=https://installer.example.com ADMIN_EMAIL=installer@example.com
 export ADMIN_NAME='CI 管理员' ORGANIZATION_NAME='CI 示例组织'
+export INSTALLER_EXPECTED_PROFILE="$APP_ORIGIN|$ADMIN_EMAIL|$ADMIN_NAME|$ORGANIZATION_NAME"
 target="$test_root/installed"
 # Exercise process substitution, fixed release, metadata and deployment dispatch.
 bash <(cat "$installer") --directory "$target" --revision v0.0.1
@@ -142,4 +144,19 @@ grep -Fxq '选择版本：29e2dbafdedaa337a8190aee957b90b63f54eac5' "$test_root/
 diff -u <(printf '%s\n' origin ghfast.top gh-proxy.com githubproxy.cc) "$INSTALLER_FETCH_LOG"
 [[ ! -e "$test_root/unpinned" && ! -e "$test_root/missing" && ! -e "$test_root/default" ]]
 [[ $(wc -l < "$INSTALLER_TEST_LOG") -eq 5 ]]
-printf '%s\n' 'Installer contract passed: default release pin, verified revision install, fast-forward upgrade, configuration preservation and mirror failover.'
+
+# Run with a controlling terminal and no pre-filled deployment values, like an SSH install.
+unset INSTALLER_SIMULATE_OUTAGE
+export INSTALLER_ENTRY="$installer" INSTALLER_INTERACTIVE_TARGET="$test_root/interactive" INSTALLER_INTERACTIVE_REVISION="$first"
+if ! printf '%s\n' "$APP_ORIGIN" "$ADMIN_EMAIL" "$ADMIN_NAME" "$ORGANIZATION_NAME" |
+    env -u APP_ORIGIN -u ADMIN_EMAIL -u ADMIN_NAME -u ORGANIZATION_NAME timeout 30s script -q -e \
+      -c 'bash "$INSTALLER_ENTRY" --directory "$INSTALLER_INTERACTIVE_TARGET" --revision "$INSTALLER_INTERACTIVE_REVISION"' \
+      /dev/null > "$test_root/interactive.log"; then
+  cat "$test_root/interactive.log" >&2
+  exit 1
+fi
+for prompt in 'HTTPS 访问地址（例如 https://deptflow.example.com）：' '首管理员邮箱：' '首管理员姓名：' '组织名称：'; do
+  grep -Fq "$prompt" "$test_root/interactive.log" || { printf 'Missing installer prompt: %s\n' "$prompt" >&2; exit 1; }
+done
+[[ $(wc -l < "$INSTALLER_TEST_LOG") -eq 6 ]]
+printf '%s\n' 'Installer contract passed: visible interactive prompts, default release pin, verified revision install, fast-forward upgrade, configuration preservation and mirror failover.'
