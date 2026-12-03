@@ -12,7 +12,7 @@
 bash <(curl -fsSL https://cdn.jsdelivr.net/gh/ForceMind/DeptFlow@dev/install-online.sh)
 ```
 
-部署、反代和升级步骤见[服务器部署说明](docs/SERVER_DEPLOY.md)。本仓库在 GitHub Actions 中运行构建、数据库集成、浏览器、恢复及容器部署验收。
+部署、反代和升级步骤见[服务器部署说明](docs/SERVER_DEPLOY.md)。独立管理入口见[远程维护手册](docs/REMOTE_MAINTENANCE.md)。本仓库在 GitHub Actions 中运行构建、数据库集成、浏览器、恢复及容器部署验收。
 
 ### 工作台入口
 
