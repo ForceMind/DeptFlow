@@ -85,6 +85,8 @@ API 以 JSON 交互，敏感或动态结果使用 `Cache-Control: no-store`。�
 
 调用端使用 `CF-Access-Client-Id` 和 `CF-Access-Client-Secret` 接入专用 Access 应用的 Service Auth 策略。源站校验 `Cf-Access-Jwt-Assertion` 的可信签名、发行者、管理应用 Audience、有效期和已启用的服务身份 Client ID（验证后读取 `common_name`）。将身份映射到实例内的 `diagnostics:read` 或 `deploy:write`；升级身份可同时被授予诊断权限。凭据从受控存储注入，禁用或撤销后拒绝后续请求。管理服务通过本机受限执行器处理部署，业务应用继续没有 Docker socket 访问权。[Cloudflare 服务令牌](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/) · [JWT 校验](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/) · [服务身份声明](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/application-token/#service-token-authentication)
 
+身份验证组件按固定团队域名读取 JWKS，公钥最多缓存五分钟。未知密钥可触发限频刷新。需要新公钥而签名密钥服务不可用时，过期缓存停止使用，返回 `503`。组件逐请求读取实例权限，移除本地授权即时生效；Cloudflare 撤销在真实 Tunnel 接入时验证。此组件目前仅供测试和后续管理服务集成。
+
 | 方法与路径 | 权限 | 请求和响应 |
 | --- | --- | --- |
 | `GET /v1/status` | `diagnostics:read` | `200`，实例、已运行版本、容器和 PostgreSQL 健康及当前升级摘要。服务退化时仍可读 |
