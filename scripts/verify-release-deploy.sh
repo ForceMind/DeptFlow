@@ -16,7 +16,7 @@ ACCOUNT_PASSWORD=$(openssl rand -hex 24)
 printf '::add-mask::%s\n' "$ACCOUNT_PASSWORD"
 
 state_signature() {
-  grep -E '^(APP_ORIGIN|APP_PORT|DEPLOY_PROJECT|POSTGRES_PASSWORD|MIGRATION_PASSWORD|APP_PASSWORD|ADMIN_EMAIL_B64|ORGANIZATION_NAME_B64)=' "$state" |
+  grep -E '^(APP_ORIGIN|DEPLOY_PROJECT|POSTGRES_PASSWORD|MIGRATION_PASSWORD|APP_PASSWORD|ADMIN_EMAIL_B64|ORGANIZATION_NAME_B64)=' "$state" |
     LC_ALL=C sort | sha256sum
 }
 volume_name() {
@@ -58,6 +58,10 @@ if [[ $1 == build || $1 == buildx || ( $1 == compose && " $* " == *' build '* ) 
   printf '%s\n' 'Image deployment attempted to build on the target host.' >&2
   exit 1
 fi
+if [[ $1 == pull && ${DEPTFLOW_TEST_BLOCK_PULL:-0} == 1 ]]; then
+  printf '%s\n' 'Image deployment attempted to pull again despite the cached digest.' >&2
+  exit 1
+fi
 exec "$DEPTFLOW_REAL_DOCKER" "$@"
 GUARD
 chmod +x "$RUNNER_TEMP/deptflow-docker-guard/docker"
@@ -66,20 +70,33 @@ export PATH="$RUNNER_TEMP/deptflow-docker-guard:$PATH"
 if [[ $mode == upgrade ]]; then
   env -u ACCOUNT_PASSWORD bash "$target/scripts/deploy.sh" --image "$image" "${deploy_flags[@]}"
   [[ $(state_signature) == "$old_state" ]]
+  grep -Fxq 'APP_PORT=3000' "$state"
   updated_db=$("${compose[@]}" ps -q db)
   [[ $(volume_name "$updated_db") == "$old_volume" ]]
   [[ $(database_identity "$updated_db") == "$old_data" ]]
   [[ $(docker network inspect -f '{{.Id}}' deptflow_backend) == "$old_backend" ]]
   [[ $(docker network inspect -f '{{.Id}}' deptflow_frontend) == "$old_frontend" ]]
 elif [[ $mode == public ]]; then
-  bash <(cat "$RELEASE_ENTRY") --directory "$target"
+  first_log="$RUNNER_TEMP/deptflow-interrupted-install.log"
+  if ACCOUNT_PASSWORD=short bash <(cat "$RELEASE_ENTRY") --directory "$target" > "$first_log" 2>&1; then
+    printf '%s\n' 'Installation unexpectedly accepted a short initial password.' >&2
+    exit 1
+  fi
+  if ! grep -Fq '口令至少 12 个字符' "$first_log"; then cat "$first_log" >&2; exit 1; fi
+  first_state=$(state_signature)
+  DEPTFLOW_TEST_BLOCK_PULL=1 bash <(cat "$RELEASE_ENTRY") --directory "$target"
+  [[ $(state_signature) == "$first_state" ]]
 else
   bash "$checkout/install-online.sh" --directory "$target" --revision "$GITHUB_SHA" --image "$image"
 fi
 
 node "$target/scripts/deploy-smoke.mjs" "${smoke_flags[@]}"
 active_state=$(sha256sum "$state")
-env -u ACCOUNT_PASSWORD bash "$target/scripts/deploy.sh" "${deploy_flags[@]}"
+if [[ $mode == public ]]; then
+  env -u ACCOUNT_PASSWORD DEPTFLOW_TEST_BLOCK_PULL=1 bash <(cat "$RELEASE_ENTRY") --directory "$target"
+else
+  env -u ACCOUNT_PASSWORD bash "$target/scripts/deploy.sh" "${deploy_flags[@]}"
+fi
 [[ $(sha256sum "$state") == "$active_state" ]]
 grep -Fxq "DEPLOY_RELEASE_IMAGE=$image" "$state"
 app=$("${compose[@]}" ps -q app)

@@ -160,6 +160,20 @@ fi
 printf '将部署提交：%s\n' "$(git -C "$directory" rev-parse HEAD)"
 cd -- "$directory"
 deploy_args=()
-if [[ -n $release_image ]]; then deploy_args=(--image "$release_image"); fi
+if [[ -n $release_image ]]; then
+  deploy_args=(--image "$release_image")
+  # Published checkouts always request a pull. Reuse only the exact local digest
+  # during installation; deploy.sh still verifies the image's source revision.
+  export DEPTFLOW_PINNED_IMAGE="$release_image"
+  docker() {
+    if [[ ${1:-} == pull && $# == 2 && $2 == "$DEPTFLOW_PINNED_IMAGE" ]] &&
+       command docker image inspect "$2" >/dev/null 2>&1; then
+      printf '使用本机已缓存的固定镜像：%s\n' "$2"
+      return 0
+    fi
+    command docker "$@"
+  }
+  export -f docker
+fi
 bash scripts/deploy.sh "${deploy_args[@]}"
 printf 'DeptFlow 已完成部署命令。安装位置：%s\n' "$directory"

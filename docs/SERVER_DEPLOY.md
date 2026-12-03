@@ -53,10 +53,10 @@ bash install-online.sh
 
 首次创建 `.local/server/deploy.env`（目录 0700、文件 0600），包含随机数据库凭据、固定 Origin、端口、Compose 项目及初始管理员元数据。部署生成的 `DEPTFLOW_AI_ENCRYPTION_KEY` 加解密组织当前密钥，随配置跨版本保留。恢复数据库时需配套恢复该加密密钥。此目录被 Git 和 Docker 构建上下文排除。文件中的姓名字段只是 Base64 编码，不是加密；文件须按密钥保管并另行备份。Docker 管理员可读取容器环境变量。
 
-以后在同一 checkout 执行：
+以后用同一条在线命令重跑安装。已有完全相同的镜像摘要时，安装器复用本地镜像：
 
 ```bash
-bash scripts/deploy.sh
+bash <(curl -fsSL https://cdn.jsdelivr.net/gh/ForceMind/DeptFlow@dev/install-online.sh)
 ```
 
 从镜像入口安装后，重跑沿用已保存的镜像摘要、配置和 PostgreSQL 命名卷。配置邮箱在指定组织仍是管理员时，跳过 bootstrap。若存在同邮箱的其他账号或同名组织，脚本停止，要求维护人核对状态。初始管理员被更名、撤销管理员身份或删除后，须先以受控账号流程核实处理。
