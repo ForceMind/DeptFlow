@@ -7,14 +7,14 @@
 在已满足下述前置条件的 Linux 服务器执行。下例固定部署已验收的 0.6.0：
 
 ```bash
-s=$(curl -fsSL https://cdn.jsdelivr.net/gh/ForceMind/DeptFlow@dev/install-online.sh) && bash -c "$s" -- --revision 9dd429ef56287a8445549a8dba8e23bfc972d8b8
+bash <(curl -fsSL https://cdn.jsdelivr.net/gh/ForceMind/DeptFlow@dev/install-online.sh)
 ```
 
-脚本明确显示固定来源 `https://github.com/ForceMind/DeptFlow.git`、安装目录与目标版本。指定完整提交 SHA 时，GitHub 获取失败会依次尝试 GHFast、`gh-proxy.com` 和 `githubproxy.cc`，只部署经 Git 校验并属于所获取 `dev` 历史的指定提交。直接连接可使用默认 `dev` 或受审阅的标签。有镜像参与时，仓库 `origin` 仍保留官方地址。Docker 基础镜像和 npm 依赖使用服务器原有的源。
+脚本明确显示固定来源 `https://github.com/ForceMind/DeptFlow.git`、安装目录与目标版本。默认部署提交 `29e2dbafdedaa337a8190aee957b90b63f54eac5`。使用默认值或指定完整提交 SHA 时，GitHub 获取失败会依次尝试 GHFast、`gh-proxy.com` 和 `githubproxy.cc`。安装器只部署经 Git 校验且属于所获取 `dev` 历史的指定提交。有镜像参与时，仓库 `origin` 仍保留官方地址。Docker 基础镜像和 npm 依赖使用服务器原有的源。
 
 未指定目录时，识别当前目录所属的同源仓库，否则使用 `$HOME/deptflow`。首次安装从环境读取 `APP_ORIGIN`、`ADMIN_EMAIL`、`ADMIN_NAME`、`ORGANIZATION_NAME`；缺失值在 `/dev/tty` 引导填写，管理员口令仍由部署中的受控 CLI 不回显读取。无终端时必须显式提供这四个环境变量和受控口令环境，不接受命令参数传递口令。
 
-已有同源、干净 `dev` checkout 时，重复同一命令会获取固定来源的 `dev` 并仅作快进更新，再重跑部署。`.local/server/deploy.env` 和 PostgreSQL 命名卷沿用，账号及密码保留。存在未提交/未跟踪文件、异源仓库、非 `dev` 分支、无法快进的本地提交或非仓库用户目录时停止，不自动 stash、reset、clean、删除或覆盖用户目录。安装器自身的临时目录在退出时清理；不使用 sudo、不安装依赖、不改反向代理、DNS 或其他外部服务。
+已有同源、干净 `dev` checkout 时，重复同一命令会获取源码并仅作快进更新到选定提交，再重跑部署。`.local/server/deploy.env` 和 PostgreSQL 命名卷沿用，账号及密码保留。存在未提交/未跟踪文件、异源仓库、非 `dev` 分支、无法快进的本地提交或非仓库用户目录时停止，不自动 stash、reset、clean、删除或覆盖用户目录。安装器自身的临时目录在退出时清理；不使用 sudo、不安装依赖、不改反向代理、DNS 或其他外部服务。
 
 可指定新建安装位置（父目录须已存在），并固定到已验证提交或版本标签：
 
@@ -23,7 +23,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/ForceMind/DeptFlow/dev/insta
 # 或使用确实存在、且已验证的版本标签：--revision vX.Y.Z
 ```
 
-固定版本必须属于该仓库 `dev` 历史。升级入口不自动降级已有安装；目标早于本地 HEAD 时停止。默认 `dev` 会随开发更新；生产维护人应核对对应提交的 CI 结果，使用 `--revision` 固定已验证版本。`--revision` 固定应用代码，若还需固定安装器本身，应同时把下载 URL 的 `dev` 换成同一已审阅提交。
+固定版本必须属于该仓库 `dev` 历史。目标早于本地 HEAD 时停止。要跟随开发分支，可显式传入 `--revision dev`。生产维护人可用 `--revision` 选择其他已验收提交。要固定安装器本身，可将下载 URL 的 `@dev` 换成已审阅的安装器提交。
 
 需先审阅或校验安装器时，可先下载而不执行，再核对可信来源给出的 SHA256：
 
@@ -129,7 +129,7 @@ docker compose --env-file .local/server/deploy.env down
 bash scripts/verify-installer.sh
 ```
 
-此脚本仅在临时目录建立本地 Git fixture，并用测试进程内的 PATH wrapper 将固定仓库 fetch 映射到 fixture、将 Docker 前置检查替换为无副作用 stub。它不访问网络、不实际部署，也不放宽生产安装器来源。覆盖 process substitution、新装固定标签、完整 SHA、同源快进更新、无参数自动识别、配置保留、脏目录/异源/非仓库/降级拒绝。生产入口没有 `--source-dir` 或隐藏 CI 来源开关；该检查不能替代以下真实 Docker 双模式部署验收。
+此脚本仅在临时目录建立本地 Git fixture，并用测试进程内的 PATH wrapper 将固定仓库 fetch 映射到 fixture、将 Docker 前置检查替换为无副作用 stub。它不访问网络、不实际部署，也不放宽生产安装器来源。覆盖 process substitution、默认固定提交、显式版本、镜像切换、同源快进更新、自动识别目录、配置保留和不安全目标拒绝。生产入口没有 `--source-dir` 或隐藏 CI 来源开关；该检查不能替代以下真实 Docker 双模式部署验收。
 
 CI 使用一次性数据、独立 Compose 项目和回环端口，显式 `--ci-loopback` 才允许 HTTP。该开关同时约束 Origin 必须是回环地址并匹配端口；生产运行省略它，HTTPS 约束不能因 CI 自动放宽。CI 环境已安装 Node.js 22、Docker 和 Compose 时：
 

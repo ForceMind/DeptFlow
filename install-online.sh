@@ -4,16 +4,18 @@ set -euo pipefail
 umask 077
 readonly source_repository=https://github.com/ForceMind/DeptFlow.git
 readonly dev_ref=refs/remotes/origin/dev
-revision=dev
+readonly default_revision=29e2dbafdedaa337a8190aee957b90b63f54eac5
+revision=$default_revision
 source_ref=$dev_ref
 directory=''
 temporary_directory=''
 fail() { printf 'DeptFlow: %s\n' "$*" >&2; exit 1; }
 usage() {
-  printf '%s\n' '用法：bash install-online.sh [--directory PATH] [--revision FULL_SHA|vX.Y.Z]' \
-    '无参数：识别当前同源 dev checkout，否则安装到 $HOME/deptflow。' \
-    '指定完整提交 SHA 时，GitHub 获取失败会自动尝试备用镜像。' \
-    '固定来源 https://github.com/ForceMind/DeptFlow.git，默认 dev；不安装依赖，不使用 sudo。'
+  printf '%s\n' '用法：bash install-online.sh [--directory PATH] [--revision FULL_SHA|vX.Y.Z|dev]' \
+    "默认部署已验收提交：$default_revision" \
+    '未指定目录时识别当前同源 dev checkout，否则安装到 $HOME/deptflow。' \
+    '使用完整提交 SHA 时，GitHub 获取失败会自动尝试备用镜像。' \
+    '指定 --revision dev 可跟随开发分支。不安装依赖，不使用 sudo。'
 }
 while (( $# )); do
   case "$1" in

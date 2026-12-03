@@ -84,7 +84,7 @@ bash <(cat "$installer") --directory "$target" --revision v0.0.1
 [[ $(stat -c '%a' "$target/scripts/deploy.sh") == 644 ]]
 [[ $(git -C "$target" remote get-url origin) == https://github.com/ForceMind/DeptFlow.git ]]
 cp "$target/.local/server/deploy.env" "$test_root/config-before"
-bash "$installer" --directory "$target"
+bash "$installer" --directory "$target" --revision dev
 [[ $(git -C "$target" rev-parse HEAD) == "$second" ]]
 cmp "$test_root/config-before" "$target/.local/server/deploy.env"
 # Auto-detect the current same-origin repository without needing HOME or a path.
@@ -129,11 +129,17 @@ bash "$installer" --directory "$mirror_target" --revision "$second"
 cmp "$test_root/mirror-config-before" "$mirror_target/.local/server/deploy.env"
 
 : > "$INSTALLER_FETCH_LOG"
-expect_failure --directory "$test_root/unpinned"
+expect_failure --directory "$test_root/unpinned" --revision dev
 diff -u <(printf '%s\n' origin) "$INSTALLER_FETCH_LOG"
 : > "$INSTALLER_FETCH_LOG"
 expect_failure --directory "$test_root/missing" --revision 0000000000000000000000000000000000000000
 diff -u <(printf '%s\n' origin ghfast.top gh-proxy.com githubproxy.cc) "$INSTALLER_FETCH_LOG"
-[[ ! -e "$test_root/unpinned" && ! -e "$test_root/missing" ]]
+: > "$INSTALLER_FETCH_LOG"
+# The public release commit is absent from the fixture. Verify default pin selection
+# and mirror attempts without contacting any external repository.
+expect_failure --directory "$test_root/default"
+grep -Fxq '选择版本：29e2dbafdedaa337a8190aee957b90b63f54eac5' "$test_root/rejected.log"
+diff -u <(printf '%s\n' origin ghfast.top gh-proxy.com githubproxy.cc) "$INSTALLER_FETCH_LOG"
+[[ ! -e "$test_root/unpinned" && ! -e "$test_root/missing" && ! -e "$test_root/default" ]]
 [[ $(wc -l < "$INSTALLER_TEST_LOG") -eq 5 ]]
-printf '%s\n' 'Installer contract passed: pinned install, fast-forward upgrade, configuration preservation, mirror failover and rejection of unavailable or unpinned releases.'
+printf '%s\n' 'Installer contract passed: default release pin, verified revision install, fast-forward upgrade, configuration preservation and mirror failover.'
