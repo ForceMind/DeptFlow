@@ -51,7 +51,7 @@ assert_deployment_ownership() {
       fi
     done
   done
-  if docker image inspect "$image" >/dev/null 2>&1; then
+  if [[ -z ${release_image:-} ]] && docker image inspect "$image" >/dev/null 2>&1; then
     owner=$(docker image inspect --format '{{index .Config.Labels "io.deptflow.checkout"}}' "$image")
     attached=false
     if [[ -f "$env_file" && ( -z "$owner" || "$owner" == '<no value>' ) ]]; then

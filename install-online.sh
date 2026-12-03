@@ -5,13 +5,15 @@ umask 077
 readonly source_repository=https://github.com/ForceMind/DeptFlow.git
 readonly dev_ref=refs/remotes/origin/dev
 readonly default_revision=29e2dbafdedaa337a8190aee957b90b63f54eac5
+readonly default_release_image=''
 revision=$default_revision
+release_image=''
 source_ref=$dev_ref
 directory=''
 temporary_directory=''
 fail() { printf 'DeptFlow: %s\n' "$*" >&2; exit 1; }
 usage() {
-  printf '%s\n' '用法：bash install-online.sh [--directory PATH] [--revision FULL_SHA|vX.Y.Z|dev]' \
+  printf '%s\n' '用法：bash install-online.sh [--directory PATH] [--revision FULL_SHA|vX.Y.Z|dev] [--image GHCR_DIGEST]' \
     "默认部署已验收提交：$default_revision" \
     '未指定目录时识别当前同源 dev checkout，否则安装到 $HOME/deptflow。' \
     '使用完整提交 SHA 时，GitHub 获取失败会自动尝试备用镜像。' \
@@ -23,11 +25,22 @@ while (( $# )); do
       (( $# >= 2 )) || fail "$1 缺少值。"
       if [[ $1 == --directory ]]; then directory=$2; else revision=$2; fi
       shift 2 ;;
+    --image)
+      (( $# >= 2 )) && [[ -n $2 ]] || fail '--image 须提供固定摘要。'
+      release_image=$2
+      shift 2 ;;
     --help|-h) usage; exit 0 ;;
     *) fail "不支持参数 $1；使用 --help 查看用法。" ;;
   esac
 done
+if [[ -z $release_image && $revision == "$default_revision" ]]; then
+  release_image=$default_release_image
+fi
 [[ $revision == dev || $revision =~ ^[a-fA-F0-9]{40}$ || $revision =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][a-zA-Z0-9.-]+)?$ ]] || fail 'revision 只接受 dev、完整提交 SHA 或 vX.Y.Z 版本标签。'
+if [[ -n $release_image ]]; then
+  [[ $revision =~ ^[a-fA-F0-9]{40}$ && $release_image =~ ^ghcr\.io/forcemind/deptflow@sha256:[0-9a-f]{64}$ ]] || \
+    fail '镜像部署须使用完整提交 SHA 和官方 GHCR 固定摘要。'
+fi
 [[ $(uname -s) == Linux ]] || fail '在线安装仅支持 Linux。'
 for dependency in git docker flock mktemp timeout; do
   command -v "$dependency" >/dev/null || fail "缺少 $dependency，请先由服务器维护人安装。"
@@ -146,5 +159,7 @@ if [[ ! -f $directory/.local/server/deploy.env ]]; then
 fi
 printf '将部署提交：%s\n' "$(git -C "$directory" rev-parse HEAD)"
 cd -- "$directory"
-bash scripts/deploy.sh
+deploy_args=()
+if [[ -n $release_image ]]; then deploy_args=(--image "$release_image"); fi
+bash scripts/deploy.sh "${deploy_args[@]}"
 printf 'DeptFlow 已完成部署命令。安装位置：%s\n' "$directory"

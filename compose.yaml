@@ -1,7 +1,7 @@
 name: ${DEPLOY_PROJECT:-deptflow}
 
 x-application: &application
-  image: ${DEPLOY_IMAGE:-deptflow:local}
+  image: ${DEPLOY_RELEASE_IMAGE:-${DEPLOY_IMAGE:-deptflow:local}}
   init: true
   networks: [backend]
   security_opt: [no-new-privileges:true]

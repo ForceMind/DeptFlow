@@ -20,6 +20,11 @@ cat > "$test_root/source/scripts/deploy.sh" <<'STUB'
 #!/usr/bin/env bash
 set -euo pipefail
 [[ "$APP_ORIGIN|$ADMIN_EMAIL|$ADMIN_NAME|$ORGANIZATION_NAME" == "$INSTALLER_EXPECTED_PROFILE" ]]
+if [[ -n ${INSTALLER_EXPECTED_IMAGE:-} ]]; then
+  [[ $# == 2 && $1 == --image && $2 == "$INSTALLER_EXPECTED_IMAGE" ]]
+else
+  [[ $# == 0 ]]
+fi
 mkdir -p .local/server
 if [[ ! -f .local/server/deploy.env ]]; then
   printf '%s\n' 'PRESERVED_CONFIG=fixture-only' > .local/server/deploy.env
@@ -151,7 +156,9 @@ diff -u <(printf '%s\n' origin ghfast.top gh-proxy.com githubproxy.cc) "$INSTALL
 # The public release commit is absent from the fixture. Verify default pin selection
 # and mirror attempts without contacting any external repository.
 expect_failure --directory "$test_root/default"
-grep -Fxq '选择版本：29e2dbafdedaa337a8190aee957b90b63f54eac5' "$test_root/rejected.log"
+default_revision=$(sed -n 's/^readonly default_revision=//p' "$installer")
+[[ $default_revision =~ ^[0-9a-f]{40}$ ]]
+grep -Fxq "选择版本：$default_revision" "$test_root/rejected.log"
 diff -u <(printf '%s\n' origin ghfast.top gh-proxy.com githubproxy.cc) "$INSTALLER_FETCH_LOG"
 [[ ! -e "$test_root/unpinned" && ! -e "$test_root/missing" && ! -e "$test_root/default" ]]
 [[ $(wc -l < "$INSTALLER_TEST_LOG") -eq 5 ]]
@@ -170,4 +177,10 @@ for prompt in 'HTTPS 访问地址（例如 https://deptflow.example.com）：' '
   grep -Fq "$prompt" "$test_root/interactive.log" || { printf 'Missing installer prompt: %s\n' "$prompt" >&2; exit 1; }
 done
 [[ $(wc -l < "$INSTALLER_TEST_LOG") -eq 6 ]]
-printf '%s\n' 'Installer contract passed: visible prompts, pinned release, origin verification with URL rewrites, fast-forward update, configuration preservation and mirror failover.'
+
+expect_failure --directory "$test_root/invalid-image" --revision "$first" --image ghcr.io/forcemind/deptflow:latest
+export INSTALLER_EXPECTED_IMAGE="ghcr.io/forcemind/deptflow@sha256:$(printf '%064d' 1)"
+expect_failure --directory "$test_root/invalid-image" --revision dev --image "$INSTALLER_EXPECTED_IMAGE"
+bash "$installer" --directory "$test_root/with-image" --revision "$first" --image "$INSTALLER_EXPECTED_IMAGE"
+[[ $(wc -l < "$INSTALLER_TEST_LOG") -eq 7 ]]
+printf '%s\n' 'Installer contract passed: visible prompts, pinned release and image dispatch, origin verification, fast-forward update and mirror failover.'

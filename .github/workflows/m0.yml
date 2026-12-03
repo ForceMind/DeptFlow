@@ -190,3 +190,86 @@ jobs:
           [[ "$(sed -n 's/^APP_PORT=//p' "$state")" == "$saved_port" ]]
           [[ "$(grep '^DEPTFLOW_AI_ENCRYPTION_KEY=' "$state" | sha256sum)" == "$secret_digest" ]]
           docker compose --env-file .local/server/deploy.env exec -T app node scripts/deploy-verify.mjs
+
+  publish-image:
+    if: github.repository == 'ForceMind/DeptFlow' && github.event_name == 'push' && github.ref == 'refs/heads/dev' && contains(github.event.head_commit.message, '[publish image]')
+    needs: [verify, server-deployment]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.release.outputs.image }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build and publish the verified commit
+        id: release
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          package=ghcr.io/forcemind/deptflow
+          tagged="$package:sha-$GITHUB_SHA"
+          docker build --pull --platform linux/amd64 --tag "$tagged" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" .
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$tagged"
+          docker pull "$tagged"
+          image=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$tagged" |
+            grep -E '^ghcr\.io/forcemind/deptflow@sha256:[0-9a-f]{64}$')
+          [[ "$image" =~ ^ghcr\.io/forcemind/deptflow@sha256:[0-9a-f]{64}$ ]]
+          printf 'image=%s\n' "$image" >> "$GITHUB_OUTPUT"
+          printf '\x60%s\x60\n' "$image" >> "$GITHUB_STEP_SUMMARY"
+
+  registry-deployment:
+    needs: publish-image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [fresh, upgrade]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Authenticate for the release candidate
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Install and verify the published digest
+        env:
+          IMAGE: ${{ needs.publish-image.outputs.image }}
+          MODE: ${{ matrix.mode }}
+        run: bash scripts/verify-release-deploy.sh "$MODE" "$IMAGE"
+
+  public-deployment:
+    if: github.repository == 'ForceMind/DeptFlow' && github.event_name == 'push' && github.ref == 'refs/heads/dev' && contains(github.event.head_commit.message, '[verify public image]')
+    needs: [verify, server-deployment]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Use the public installer and pull the pinned digest anonymously
+        run: |
+          set -euo pipefail
+          export RELEASE_ENTRY="$RUNNER_TEMP/deptflow-release-installer.sh"
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 --max-time 30 \
+            "https://cdn.jsdelivr.net/gh/ForceMind/DeptFlow@${GITHUB_SHA:0:7}/install-online.sh" -o "$RELEASE_ENTRY"
+          cmp install-online.sh "$RELEASE_ENTRY"
+          image=$(sed -n 's/^readonly default_release_image=//p' "$RELEASE_ENTRY")
+          [[ "$image" =~ ^ghcr\.io/forcemind/deptflow@sha256:[0-9a-f]{64}$ ]]
+          bash scripts/verify-release-deploy.sh public "$image"

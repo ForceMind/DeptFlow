@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# Runs only on an isolated GitHub Actions Docker host.
+set -euo pipefail
+mode=$1
+image=$2
+checkout=$GITHUB_WORKSPACE
+target="$RUNNER_TEMP/deptflow-release"
+state="$target/.local/server/deploy.env"
+compose=(docker compose --project-directory "$target" --env-file "$state" -f "$target/compose.yaml")
+deploy_flags=()
+smoke_flags=(--https-proxy)
+
+export ADMIN_EMAIL=release-admin@example.test ADMIN_NAME='发布验收' ORGANIZATION_NAME='镜像验收'
+export ACCOUNT_PASSWORD
+ACCOUNT_PASSWORD=$(openssl rand -hex 24)
+printf '::add-mask::%s\n' "$ACCOUNT_PASSWORD"
+
+state_signature() {
+  grep -E '^(APP_ORIGIN|APP_PORT|DEPLOY_PROJECT|POSTGRES_PASSWORD|MIGRATION_PASSWORD|APP_PASSWORD|ADMIN_EMAIL_B64|ORGANIZATION_NAME_B64)=' "$state" |
+    LC_ALL=C sort | sha256sum
+}
+volume_name() {
+  docker inspect -f '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Name}}{{end}}{{end}}' "$1"
+}
+database_identity() {
+  docker exec "$1" psql -XAt -U deptflow_admin -d deptflow -c \
+    'SELECT id,email FROM app_users ORDER BY id; SELECT id,name FROM organizations ORDER BY id;'
+}
+
+if [[ $mode == upgrade ]]; then
+  export APP_ORIGIN=http://127.0.0.1:3000
+  deploy_flags=(--ci-loopback)
+  smoke_flags=()
+  git worktree add --detach "$target" 1b3c2e08c5bbc514006003713ee1b83302944694
+  bash "$target/scripts/deploy.sh" --ci-loopback
+  node "$target/scripts/deploy-smoke.mjs"
+  old_state=$(state_signature)
+  old_db=$("${compose[@]}" ps -q db)
+  old_volume=$(volume_name "$old_db")
+  old_data=$(database_identity "$old_db")
+  [[ -n $old_volume && -n $old_data ]]
+  old_backend=$(docker network inspect -f '{{.Id}}' deptflow_backend)
+  old_frontend=$(docker network inspect -f '{{.Id}}' deptflow_frontend)
+  git -C "$target" checkout --detach "$GITHUB_SHA"
+else
+  export APP_ORIGIN=https://deptflow-release.example.test
+  neighbor=$(docker run -d -p 127.0.0.1:3000:3000 node:22-bookworm-slim node -e \
+    'require("node:http").createServer((_,response)=>response.end("neighbor-online")).listen(3000,"0.0.0.0")')
+fi
+
+export DEPTFLOW_REAL_DOCKER
+DEPTFLOW_REAL_DOCKER=$(command -v docker)
+mkdir "$RUNNER_TEMP/deptflow-docker-guard"
+cat > "$RUNNER_TEMP/deptflow-docker-guard/docker" <<'GUARD'
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ $1 == build || $1 == buildx || ( $1 == compose && " $* " == *' build '* ) ]]; then
+  printf '%s\n' 'Image deployment attempted to build on the target host.' >&2
+  exit 1
+fi
+exec "$DEPTFLOW_REAL_DOCKER" "$@"
+GUARD
+chmod +x "$RUNNER_TEMP/deptflow-docker-guard/docker"
+export PATH="$RUNNER_TEMP/deptflow-docker-guard:$PATH"
+
+if [[ $mode == upgrade ]]; then
+  env -u ACCOUNT_PASSWORD bash "$target/scripts/deploy.sh" --image "$image" "${deploy_flags[@]}"
+  [[ $(state_signature) == "$old_state" ]]
+  updated_db=$("${compose[@]}" ps -q db)
+  [[ $(volume_name "$updated_db") == "$old_volume" ]]
+  [[ $(database_identity "$updated_db") == "$old_data" ]]
+  [[ $(docker network inspect -f '{{.Id}}' deptflow_backend) == "$old_backend" ]]
+  [[ $(docker network inspect -f '{{.Id}}' deptflow_frontend) == "$old_frontend" ]]
+elif [[ $mode == public ]]; then
+  bash <(cat "$RELEASE_ENTRY") --directory "$target"
+else
+  bash "$checkout/install-online.sh" --directory "$target" --revision "$GITHUB_SHA" --image "$image"
+fi
+
+node "$target/scripts/deploy-smoke.mjs" "${smoke_flags[@]}"
+active_state=$(sha256sum "$state")
+env -u ACCOUNT_PASSWORD bash "$target/scripts/deploy.sh" "${deploy_flags[@]}"
+[[ $(sha256sum "$state") == "$active_state" ]]
+grep -Fxq "DEPLOY_RELEASE_IMAGE=$image" "$state"
+app=$("${compose[@]}" ps -q app)
+db=$("${compose[@]}" ps -q db)
+port=$(sed -n 's/^APP_PORT=//p' "$state")
+[[ $(docker inspect -f '{{.Config.Image}}' "$app") == "$image" ]]
+[[ $(docker port "$app" 3000/tcp) == "127.0.0.1:$port" ]]
+[[ $(docker inspect -f '{{len .HostConfig.PortBindings}}' "$db") == 0 ]]
+if [[ $mode != upgrade ]]; then
+  [[ $port != 3000 && $(docker inspect -f '{{.State.Running}}' "$neighbor") == true ]]
+  curl -fsS http://127.0.0.1:3000/ | grep -Fxq neighbor-online
+fi
+node "$target/scripts/deploy-smoke.mjs" "${smoke_flags[@]}"
+"${compose[@]}" exec -T app node scripts/deploy-verify.mjs

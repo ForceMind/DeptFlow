@@ -4,12 +4,17 @@ umask 077
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 cd -- "$(pwd -P)"
 ci_args=()
-if [[ ${1:-} == --ci-loopback && $# == 1 ]]; then
-  ci_args=(--ci-loopback)
-elif (( $# )); then
-  printf '%s\n' '用法：bash scripts/deploy.sh [--ci-loopback]。CI 开关仅用于一次性回环测试。' >&2
-  exit 2
-fi
+release_image=''
+while (( $# )); do
+  case "$1" in
+    --ci-loopback) ci_args=(--ci-loopback); shift ;;
+    --image)
+      (( $# >= 2 )) && [[ -n $2 ]] || { printf '%s\n' '--image 须提供固定摘要。' >&2; exit 2; }
+      release_image=$2
+      shift 2 ;;
+    *) printf '%s\n' '用法：bash scripts/deploy.sh [--image GHCR_DIGEST] [--ci-loopback]' >&2; exit 2 ;;
+  esac
+done
 command -v docker >/dev/null
 command -v flock >/dev/null
 command -v sha256sum >/dev/null
@@ -25,6 +30,7 @@ image=${DEPLOY_IMAGE:-deptflow-${checkout_id:0:12}:local}
 # Existing config selects the same image even when no input variables are set.
 if [[ -f "$env_file" ]]; then
   saved_image=$(sed -n 's/^DEPLOY_IMAGE=//p' "$env_file")
+  saved_release_image=$(sed -n 's/^DEPLOY_RELEASE_IMAGE=//p' "$env_file")
   saved_project=$(sed -n 's/^DEPLOY_PROJECT=//p' "$env_file")
   saved_checkout=$(sed -n 's/^DEPLOY_CHECKOUT_ID=//p' "$env_file")
   if [[ -n "$saved_checkout" && "$saved_checkout" != "$checkout_id" ]]; then
@@ -36,7 +42,11 @@ if [[ -f "$env_file" ]]; then
   fi
   image=${DEPLOY_IMAGE:-$saved_image}
   project=${DEPLOY_PROJECT:-$saved_project}
+  release_image=${release_image:-$saved_release_image}
 fi
+[[ -z $release_image || $release_image =~ ^ghcr\.io/forcemind/deptflow@sha256:[0-9a-f]{64}$ ]] || {
+  printf '%s\n' '生产镜像须使用官方 GHCR 仓库及固定 sha256 摘要。' >&2; exit 2;
+}
 [[ "$project" =~ ^[a-z0-9][a-z0-9_-]*$ && "$image" =~ ^[a-zA-Z0-9][a-zA-Z0-9/_.:-]*$ ]] || {
   printf '%s\n' '部署项目或镜像名无效。' >&2; exit 1;
 }
@@ -50,18 +60,31 @@ exec 7>>"/tmp/deptflow-image-${image_lock}.lock"
 flock -n 7 || { printf '%s\n' '该镜像正在构建；本次停止。' >&2; exit 1; }
 source scripts/deploy-ownership.sh
 assert_deployment_ownership
-printf '%s\n' '构建当前 checkout 的生产镜像……'
-docker build --tag "$image" --label "io.deptflow.checkout=$checkout_id" .
+runtime_image=$image
+if [[ -n $release_image ]]; then
+  revision=$(git rev-parse --verify HEAD)
+  printf '拉取固定生产镜像：%s\n' "$release_image"
+  docker pull "$release_image"
+  image_revision=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$release_image")
+  [[ $image_revision == "$revision" ]] || {
+    printf '%s\n' '镜像提交与当前 checkout 不一致；部署已停止。' >&2; exit 1;
+  }
+  runtime_image=$release_image
+else
+  printf '%s\n' '构建当前 checkout 的生产镜像……'
+  docker build --tag "$image" --label "io.deptflow.checkout=$checkout_id" .
+fi
 docker run --rm --user "$(id -u):$(id -g)" \
   --mount "type=bind,src=$PWD/.local/server,dst=/state" \
   -e APP_ORIGIN -e APP_PORT -e ADMIN_EMAIL -e ADMIN_NAME -e ORGANIZATION_NAME \
   -e DEPLOY_PROJECT -e DEPLOY_IMAGE \
+  -e "DEPLOY_RELEASE_IMAGE=$release_image" \
   -e "DEPLOY_CHECKOUT_ID=$checkout_id" \
-  "$image" node scripts/deploy-config.mjs "${ci_args[@]}"
+  "$runtime_image" node scripts/deploy-config.mjs "${ci_args[@]}"
 # Compose gives exported shell variables precedence over --env-file. From here
 # onward the saved configuration must be the sole source of deployment values.
 unset POSTGRES_PASSWORD MIGRATION_PASSWORD APP_PASSWORD MIGRATION_DATABASE_URL DATABASE_URL
-unset APP_ORIGIN APP_PORT SESSION_ALLOW_INSECURE_LOOPBACK TRUST_HTTPS_PROXY DEPLOY_PROJECT DEPLOY_IMAGE
+unset APP_ORIGIN APP_PORT SESSION_ALLOW_INSECURE_LOOPBACK TRUST_HTTPS_PROXY DEPLOY_PROJECT DEPLOY_IMAGE DEPLOY_RELEASE_IMAGE
 unset COMPOSE_PROJECT_NAME DEPLOY_CHECKOUT_ID DEPLOY_OWNED_RESOURCES
 unset ADMIN_EMAIL_B64 ADMIN_NAME_B64 ORGANIZATION_NAME_B64
 unset DEPTFLOW_OPENAI_API_KEY DEPTFLOW_OPENAI_MODEL DEPTFLOW_AI_ENCRYPTION_KEY
@@ -82,7 +105,7 @@ save_app_port() {
   docker run --rm --user "$(id -u):$(id -g)" \
     --mount "type=bind,src=$PWD/.local/server,dst=/state" \
     -e "DEPLOY_CHECKOUT_ID=$checkout_id" -e "DEPLOY_SELECTED_PORT=$port" \
-    "$image" node scripts/deploy-config.mjs --save-port
+    "$runtime_image" node scripts/deploy-config.mjs --save-port
 }
 # Recover an allocation made just before a previous interrupted state write.
 assert_deployment_ownership

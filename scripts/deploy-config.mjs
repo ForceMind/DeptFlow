@@ -4,6 +4,7 @@ import { parseState, saveState, validPort } from "./deploy-state.mjs";
 
 const file = "/state/deploy.env";
 const ci = process.argv.includes("--ci-loopback");
+const releaseImage = process.env.DEPLOY_RELEASE_IMAGE;
 const originValid = (value, port) => {
   const url = new URL(value);
   const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
@@ -49,6 +50,7 @@ try {
     if (!["true", "false"].includes(saved.DEPLOY_OWNED_RESOURCES)) throw new Error("部署资源归属标记无效。");
     if (!/^[0-9a-f]{64}$/.test(saved.DEPTFLOW_AI_ENCRYPTION_KEY)) throw new Error("已有 AI 加密密钥格式无效。");
     if (!/^[0-9a-f]{64}$/.test(saved.DEPLOY_CHECKOUT_ID)) throw new Error("缺少 checkout 标识。");
+    if (releaseImage) saved.DEPLOY_RELEASE_IMAGE = releaseImage;
     await saveState(file, saved);
     console.log("沿用已有部署配置；保留数据库凭据与现有 AI 密钥，仅补齐缺失的部署元数据。");
   } else {
@@ -89,6 +91,7 @@ try {
       ADMIN_EMAIL_B64: Buffer.from(email).toString("base64"),
       ADMIN_NAME_B64: encodeName("ADMIN_NAME"), ORGANIZATION_NAME_B64: encodeName("ORGANIZATION_NAME"),
     };
+    if (releaseImage) values.DEPLOY_RELEASE_IMAGE = releaseImage;
     await saveState(file, values);
     console.log("部署配置已创建（0600）；数据库凭据未输出。");
   }
