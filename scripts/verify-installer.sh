@@ -10,6 +10,7 @@ export INSTALLER_REAL_GIT
 INSTALLER_REAL_GIT=$(command -v git)
 export INSTALLER_FIXTURE_SOURCE="$test_root/source"
 export INSTALLER_TEST_LOG="$test_root/deploy.log"
+export INSTALLER_FETCH_LOG="$test_root/fetch.log"
 mkdir -p "$test_root/bin" "$test_root/source/scripts"
 "$INSTALLER_REAL_GIT" init --quiet -b dev "$test_root/source"
 "$INSTALLER_REAL_GIT" -C "$test_root/source" config user.name 'Installer CI'
@@ -39,10 +40,28 @@ args=("$@")
 fetch=false
 for index in "${!args[@]}"; do
   if [[ ${args[index]} == fetch ]]; then fetch=true; continue; fi
-  if [[ $fetch == true && ${args[index]} == origin ]]; then
-    args[index]=$INSTALLER_FIXTURE_SOURCE
-    break
-  fi
+  [[ $fetch == true ]] || continue
+  case "${args[index]}" in
+    origin)
+      printf '%s\n' origin >> "$INSTALLER_FETCH_LOG"
+      [[ ${INSTALLER_SIMULATE_OUTAGE:-0} == 0 ]] || exit 1
+      ;;
+    https://ghfast.top/https://github.com/ForceMind/DeptFlow.git)
+      printf '%s\n' ghfast.top >> "$INSTALLER_FETCH_LOG"
+      exit 1
+      ;;
+    https://gh-proxy.com/https://github.com/ForceMind/DeptFlow.git)
+      printf '%s\n' gh-proxy.com >> "$INSTALLER_FETCH_LOG"
+      [[ ${GIT_TERMINAL_PROMPT:-} == 0 ]]
+      ;;
+    https://githubproxy.cc/https://github.com/ForceMind/DeptFlow.git)
+      printf '%s\n' githubproxy.cc >> "$INSTALLER_FETCH_LOG"
+      exit 1
+      ;;
+    *) continue ;;
+  esac
+  args[index]=$INSTALLER_FIXTURE_SOURCE
+  break
 done
 exec "$INSTALLER_REAL_GIT" "${args[@]}"
 WRAPPER
@@ -96,4 +115,25 @@ expect_failure --directory "$test_root/other" --source-dir "$INSTALLER_FIXTURE_S
 expect_failure --directory "$test_root/other" --revision main
 cmp "$test_root/config-before" "$target/.local/server/deploy.env"
 [[ $(wc -l < "$INSTALLER_TEST_LOG") -eq 3 ]]
-printf '%s\n' 'Installer contract passed: process substitution, pinned release/SHA, fast-forward update, configuration preservation, auto-detection and unsafe-target rejection.'
+
+export INSTALLER_SIMULATE_OUTAGE=1
+mirror_target="$test_root/mirror-installed"
+: > "$INSTALLER_FETCH_LOG"
+bash -c "$(cat "$installer")" -- --directory "$mirror_target" --revision "$first"
+diff -u <(printf '%s\n' origin ghfast.top gh-proxy.com) "$INSTALLER_FETCH_LOG"
+[[ $(git -C "$mirror_target" rev-parse HEAD) == "$first" ]]
+[[ $(git -C "$mirror_target" remote get-url origin) == https://github.com/ForceMind/DeptFlow.git ]]
+cp "$mirror_target/.local/server/deploy.env" "$test_root/mirror-config-before"
+bash "$installer" --directory "$mirror_target" --revision "$second"
+[[ $(git -C "$mirror_target" rev-parse HEAD) == "$second" ]]
+cmp "$test_root/mirror-config-before" "$mirror_target/.local/server/deploy.env"
+
+: > "$INSTALLER_FETCH_LOG"
+expect_failure --directory "$test_root/unpinned"
+diff -u <(printf '%s\n' origin) "$INSTALLER_FETCH_LOG"
+: > "$INSTALLER_FETCH_LOG"
+expect_failure --directory "$test_root/missing" --revision 0000000000000000000000000000000000000000
+diff -u <(printf '%s\n' origin ghfast.top gh-proxy.com githubproxy.cc) "$INSTALLER_FETCH_LOG"
+[[ ! -e "$test_root/unpinned" && ! -e "$test_root/missing" ]]
+[[ $(wc -l < "$INSTALLER_TEST_LOG") -eq 5 ]]
+printf '%s\n' 'Installer contract passed: pinned install, fast-forward upgrade, configuration preservation, mirror failover and rejection of unavailable or unpinned releases.'

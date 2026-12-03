@@ -6,10 +6,10 @@
 
 ### 服务器部署
 
-在 Linux 服务器上准备 Git、curl、Docker Compose v2 和已有的 HTTPS 反向代理。首次安装自动选空闲回环端口并打印上游地址。将该域名的代理指向安装器打印的地址。重复运行沿用端口、配置和数据。生产部署可用 `--revision` 固定已验收提交。
+在 Linux 服务器上准备 Git、curl、Docker Compose v2 和已有的 HTTPS 反向代理。以下命令通过 jsDelivr 下载安装器，固定部署已验收的 0.6.0 提交。GitHub 源码不可用时，安装器自动切换镜像。首次安装自动选空闲回环端口并打印上游地址。重复运行沿用端口、配置和数据。
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/ForceMind/DeptFlow/dev/install-online.sh)
+s=$(curl -fsSL https://cdn.jsdelivr.net/gh/ForceMind/DeptFlow@dev/install-online.sh) && bash -c "$s" -- --revision 9dd429ef56287a8445549a8dba8e23bfc972d8b8
 ```
 
 部署、反代和升级步骤见[服务器部署说明](docs/SERVER_DEPLOY.md)。本仓库在 GitHub Actions 中运行构建、数据库集成、浏览器、恢复及容器部署验收。

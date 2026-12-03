@@ -4,13 +4,15 @@
 
 ## 在线一键安装与更新
 
-在已满足下述前置条件的 Linux 服务器执行：
+在已满足下述前置条件的 Linux 服务器执行。下例固定部署已验收的 0.6.0：
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/ForceMind/DeptFlow/dev/install-online.sh)
+s=$(curl -fsSL https://cdn.jsdelivr.net/gh/ForceMind/DeptFlow@dev/install-online.sh) && bash -c "$s" -- --revision 9dd429ef56287a8445549a8dba8e23bfc972d8b8
 ```
 
-脚本明确显示固定来源 `https://github.com/ForceMind/DeptFlow.git`、安装目录与目标版本。无参数时识别当前目录所属的同源仓库，否则使用 `$HOME/deptflow`。首次安装从环境读取 `APP_ORIGIN`、`ADMIN_EMAIL`、`ADMIN_NAME`、`ORGANIZATION_NAME`；缺失值在 `/dev/tty` 引导填写，管理员口令仍由部署中的受控 CLI 不回显读取。无终端时必须显式提供这四个环境变量和受控口令环境，不接受命令参数传递口令。
+脚本明确显示固定来源 `https://github.com/ForceMind/DeptFlow.git`、安装目录与目标版本。指定完整提交 SHA 时，GitHub 获取失败会依次尝试 GHFast、`gh-proxy.com` 和 `githubproxy.cc`，只部署经 Git 校验并属于所获取 `dev` 历史的指定提交。直接连接可使用默认 `dev` 或受审阅的标签。有镜像参与时，仓库 `origin` 仍保留官方地址。Docker 基础镜像和 npm 依赖使用服务器原有的源。
+
+未指定目录时，识别当前目录所属的同源仓库，否则使用 `$HOME/deptflow`。首次安装从环境读取 `APP_ORIGIN`、`ADMIN_EMAIL`、`ADMIN_NAME`、`ORGANIZATION_NAME`；缺失值在 `/dev/tty` 引导填写，管理员口令仍由部署中的受控 CLI 不回显读取。无终端时必须显式提供这四个环境变量和受控口令环境，不接受命令参数传递口令。
 
 已有同源、干净 `dev` checkout 时，重复同一命令会获取固定来源的 `dev` 并仅作快进更新，再重跑部署。`.local/server/deploy.env` 和 PostgreSQL 命名卷沿用，账号及密码保留。存在未提交/未跟踪文件、异源仓库、非 `dev` 分支、无法快进的本地提交或非仓库用户目录时停止，不自动 stash、reset、clean、删除或覆盖用户目录。安装器自身的临时目录在退出时清理；不使用 sudo、不安装依赖、不改反向代理、DNS 或其他外部服务。
 
@@ -40,7 +42,7 @@ bash install-online.sh --revision 完整40位提交SHA
 
 ## 前置条件与边界
 
-- Linux、Bash、`flock`、Docker Engine 和 Docker Compose v2，Compose 支持 `up --wait`。执行用户须能调用 Docker；脚本不安装系统软件或创建云资源。
+- Linux、Bash、`flock`、`timeout`、Docker Engine 和 Docker Compose v2，Compose 支持 `up --wait`。执行用户须能调用 Docker；脚本不安装系统软件或创建云资源。
 - 已有指向该服务器的真实域名、有效 TLS 证书和 HTTPS 反向代理。应用依赖服务端 Node.js，不能用静态托管代替。生产入口只接受 `https://真实域名`，不可带路径、查询或结尾 `/`。
 - 服务器能拉取 `node:22-bookworm-slim`、`postgres:17-bookworm` 及 npm 锁文件依赖。Node 满足项目 `>=22.12.0` 要求。首次镜像构建需要开发依赖，运行镜像只包含生产依赖、构建结果和维护脚本。
 - 初次管理员的邮箱、姓名和组织名由部署人提供。管理员口令至少 12 字符，UTF-8 不超过 72 字节；交互终端不回显，不能放在命令参数里。

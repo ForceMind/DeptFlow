@@ -3,13 +3,16 @@
 set -euo pipefail
 umask 077
 readonly source_repository=https://github.com/ForceMind/DeptFlow.git
+readonly dev_ref=refs/remotes/origin/dev
 revision=dev
+source_ref=$dev_ref
 directory=''
 temporary_directory=''
 fail() { printf 'DeptFlow: %s\n' "$*" >&2; exit 1; }
 usage() {
   printf '%s\n' '用法：bash install-online.sh [--directory PATH] [--revision FULL_SHA|vX.Y.Z]' \
     '无参数：识别当前同源 dev checkout，否则安装到 $HOME/deptflow。' \
+    '指定完整提交 SHA 时，GitHub 获取失败会自动尝试备用镜像。' \
     '固定来源 https://github.com/ForceMind/DeptFlow.git，默认 dev；不安装依赖，不使用 sudo。'
 }
 while (( $# )); do
@@ -24,7 +27,7 @@ while (( $# )); do
 done
 [[ $revision == dev || $revision =~ ^[a-fA-F0-9]{40}$ || $revision =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][a-zA-Z0-9.-]+)?$ ]] || fail 'revision 只接受 dev、完整提交 SHA 或 vX.Y.Z 版本标签。'
 [[ $(uname -s) == Linux ]] || fail '在线安装仅支持 Linux。'
-for dependency in git docker flock mktemp; do
+for dependency in git docker flock mktemp timeout; do
   command -v "$dependency" >/dev/null || fail "缺少 $dependency，请先由服务器维护人安装。"
 done
 docker compose version >/dev/null || fail '需要 Docker Compose v2。'
@@ -58,6 +61,27 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+fetch_source() {
+  local repository=$1 mirror
+  if timeout 60s git -C "$repository" -c "remote.origin.url=$source_repository" \
+      fetch --tags origin "refs/heads/dev:$dev_ref"; then
+    return
+  fi
+  [[ $revision =~ ^[a-fA-F0-9]{40}$ ]] || fail 'GitHub 获取失败；使用镜像时请通过 --revision 指定已验收的完整提交 SHA。'
+  for mirror in https://ghfast.top https://gh-proxy.com https://githubproxy.cc; do
+    printf '正在尝试源码镜像：%s\n' "$mirror"
+    # Use the mirror only for the pinned commit. Keep origin and its tracking ref intact.
+    if GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/bin/false GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
+        timeout 60s git -C "$repository" -c credential.helper= -c http.extraHeader= \
+        -c http.sslVerify=true -c fetch.fsckObjects=true \
+        fetch --no-tags "$mirror/$source_repository" refs/heads/dev &&
+       git -C "$repository" merge-base --is-ancestor "$revision" FETCH_HEAD 2>/dev/null; then
+      source_ref=FETCH_HEAD
+      return
+    fi
+  done
+  fail '所有源码镜像均未能取得指定提交。请核对服务器网络和提交 SHA。'
+}
 select_revision() {
   local repository=$1 selected
   if [[ $revision == dev ]]; then
@@ -67,7 +91,7 @@ select_revision() {
   else
     selected=$(git -C "$repository" rev-parse --verify "${revision}^{commit}") || fail '提交不存在。'
   fi
-  git -C "$repository" merge-base --is-ancestor "$selected" refs/remotes/origin/dev || fail '指定版本不属于固定来源的 dev 历史。'
+  git -C "$repository" merge-base --is-ancestor "$selected" "$source_ref" || fail '指定版本不属于获取到的 dev 历史。'
   local tracked_state
   tracked_state=$(git -C "$repository" ls-tree -r --name-only "$selected" -- .local) || fail '无法核对目标版本的本地状态路径。'
   [[ -z $tracked_state ]] || fail '目标版本跟踪了本地状态目录；拒绝部署。'
@@ -82,7 +106,7 @@ if [[ -e $directory ]]; then
   [[ $(git -C "$directory" branch --show-current) == dev ]] || fail '已有仓库必须处于 dev 分支；不会自动切换分支。'
   worktree_status=$(git -C "$directory" status --porcelain --untracked-files=normal) || fail '无法核对已有仓库差异。'
   [[ -z $worktree_status ]] || fail '已有仓库有未提交或未跟踪文件；请先自行处理，不会 stash/reset/clean。'
-  git -C "$directory" -c "remote.origin.url=$source_repository" fetch --tags origin refs/heads/dev:refs/remotes/origin/dev
+  fetch_source "$directory"
   selected=$(select_revision "$directory")
   git -C "$directory" merge-base --is-ancestor HEAD "$selected" || fail '本地提交无法快进到目标版本；不自动降级或覆盖本地历史。'
   # Public source files must be readable by the image and database users.
@@ -92,7 +116,7 @@ else
   repository="$temporary_directory/checkout"
   (umask 022; git init --quiet "$repository")
   git -C "$repository" remote add origin "$source_repository"
-  git -C "$repository" fetch --tags origin refs/heads/dev:refs/remotes/origin/dev
+  fetch_source "$repository"
   selected=$(select_revision "$repository")
   (umask 022; git -C "$repository" checkout --quiet -b dev "$selected")
   # GNU mv's no-clobber plus a post-check protects a directory created meanwhile.
