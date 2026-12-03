@@ -9,6 +9,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import pg from "pg";
 import { verifyPlanAndDelivery, verifyReportAnalysis, verifyReportEditions, verifyReportImports, verifyReports } from "./verify-m2.mjs";
 import { verifyAiSettings } from "./verify-ai-settings.mjs";
+import { verifyOrganizationJoin } from "./verify-organization-join.mjs";
 
 const adminUrl = process.env.M1_TEST_ADMIN_URL;
 if (!adminUrl)
@@ -777,6 +778,7 @@ try {
   const analysis = await verifyReportAnalysis(m2, reportSpace, imported);
   await verifyReportEditions(m2, reportSpace, imported, analysis);
   await verifyAiSettings(m2, reportSpace, imported, dbUrl.href);
+  await verifyOrganizationJoin({ ...m2, ob, viewer }, dbUrl.href);
   account(
     "reset-password",
     ["--email", editor.email],

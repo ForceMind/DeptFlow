@@ -18,6 +18,7 @@ import { reportAnalysis } from "../../../../../server/work/report-analysis";
 import { aiSettings } from "../../../../../server/work/ai-settings";
 import { aiProbe } from "../../../../../server/work/ai-probes";
 import { aiAssignments, aiProfiles } from "../../../../../server/work/ai-profiles";
+import { joinLinks, reviewJoinApplications } from "../../../../../server/work/organization-join";
 import {
   parseInput,
   parseWorkPath,
@@ -33,6 +34,10 @@ async function handle(request: Request, context: Context): Promise<Response> {
     const user = await requireUser(request);
     const { orgId, resource } = await context.params;
     if (!validId(orgId)) throw new HttpError(404, "未找到资源");
+    if (resource[0] === "join-links")
+      return json(await joinLinks(request, user.id, orgId, resource), resource.length === 1 && request.method === "POST" ? 201 : 200);
+    if (resource[0] === "join-applications")
+      return json(await reviewJoinApplications(request, user.id, orgId, resource));
     if (resource[0] === "ai-settings" && resource.length === 1)
       return json(await aiSettings(request, user.id, orgId));
     if (resource[0] === "ai" && resource.length === 2 && (resource[1] === "model-list" || resource[1] === "model-test"))

@@ -59,6 +59,7 @@ API 以 JSON 交互，敏感或动态结果使用 `Cache-Control: no-store`。�
 
 | 方法和路径 | 调用条件与请求 | 状态 |
 | --- | --- | --- |
+| `GET /api/orgs/{orgId}/join-links` | 组织管理员 | `200 { items }`；至多 50 条，先显示有效链接。包含创建、到期和撤销时间 |
 | `POST /api/orgs/{orgId}/join-links` | 组织管理员；申请链接的到期时间 | `201 { id, url, expiresAt }`；返回链接供分享 |
 | `POST /api/orgs/{orgId}/join-links/{linkId}/revoke` | 同组织管理员 | `200`；链接停止接收新申请，已有申请仍可审理 |
 | `POST /api/join/link-check` | 同源站点；`joinToken` | `200 { organizationLabel }`；到期或无效 `404 JOIN_LINK_UNAVAILABLE` |
@@ -70,6 +71,8 @@ API 以 JSON 交互，敏感或动态结果使用 `Cache-Control: no-store`。�
 | `POST /api/join/activate` | `activationToken, password`；一次性凭据与批准申请绑定 | `201`，完成激活；已过期或使用过 `410 ACTIVATION_UNAVAILABLE` |
 
 申请详情显示申请方式和审批历史。批准已有账号或激活新账号时，在同一事务中核对组织、申请状态、修订与邮箱全局唯一性，再创建成员关系。如果邮箱在申请后已被另一个正常账号注册，激活停止，由当事人登录后申请。匿名申请统一接受反馈，避免展示邮箱是否存在；已有账号的登录口令及权限仅由原授权流程处理。口令采用现有散列方式。链接、回执和激活凭据均为限期随机凭据，原值禁止记录到日志；申请、激活和查询执行限流。拒绝时撤销待激活凭据。
+
+已实现的基础后端支持链接创建、撤销、两种申请和回执查询、待审列表、拒绝和已有账号批准。`expiresAt` 为带时区的 ISO 时间，有效期为一分钟至 30 天。申请令牌随 `/join` 的 URL 片段交付，原值仅创建时返回。每个链接每小时可接收 60 次提交，限流返回 `429 JOIN_RATE_LIMITED`。回执为独立凭据，实际申请可查询 30 天。不会为同邮箱的重复申请返回原回执，无法匹配的格式正确回执和过期回执统一显示 `pending`。列表按时间倒序，单页最多 50 条，下一页使用 `nextCursor` 作为 `cursor` 参数。新账号的批准、激活链接重签和密码设置待确认，尝试批准新账号时暂返回 `409 ACTIVATION_UNAVAILABLE`，其申请保持待审。
 
 ## 登录、移动端和版本
 

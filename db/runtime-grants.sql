@@ -15,3 +15,6 @@ GRANT SELECT, INSERT ON organization_ai_settings TO deptflow_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON organization_ai_secrets TO deptflow_app;
 GRANT SELECT, INSERT, UPDATE ON organization_ai_profiles, organization_ai_assignments TO deptflow_app;
 GRANT INSERT ON organization_ai_profile_audit TO deptflow_app;
+GRANT SELECT, INSERT ON organization_join_links, organization_join_applications TO deptflow_app;
+GRANT UPDATE (revoked_by, revoked_at, submission_window, submission_count) ON organization_join_links TO deptflow_app;
+GRANT UPDATE (status, decided_by, decided_at, revision) ON organization_join_applications TO deptflow_app;
