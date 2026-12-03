@@ -26,12 +26,12 @@ API 以 JSON 交互，敏感或动态结果使用 `Cache-Control: no-store`。�
 | --- | --- | --- |
 | `GET /profiles` | 无 | `200`，返回连接列表、公开字段及版本 |
 | `POST /profiles` | `name, baseUrl, modelIds, apiKey` | `201`，保存具名连接，可在功能分配中选择 |
-| `PATCH /profiles/{profileId}` | `revision` 和所修改的 `name, baseUrl, modelIds, apiKey` | `200`；旧版本 `409 REVISION_CONFLICT`。影响现有分配的修改须先处理关联 |
+| `PATCH /profiles/{profileId}` | `revision` 和所修改的 `name, baseUrl, modelIds, apiKey`。提交 `clearKey: true` 可清除密钥 | `200`；旧版本 `409 REVISION_CONFLICT`。删除当前功能所用模型时须先切换分配 |
 | `POST /profiles/{profileId}/archive` | `revision` | `200`；仍被分配时 `409 PROFILE_IN_USE`。历史调用记录保留 |
 | `POST /model-list` | 下方的连接引用 | `200 { modelIds }`；不支持列表时 `422 MODELS_UNSUPPORTED`，界面保留手填 |
 | `POST /model-test` | 连接引用与 `modelId` | `200 { ok: true, modelId, latencyMs }`；错误含可重试原因 |
 | `GET /assignments` | 无 | `200`，返回支持的功能、当前分配、授权状态及修订号 |
-| `PUT /assignments/{feature}` | `revision, profileId, modelId`，或以 `profileId: null, modelId: null` 解除分配 | `200`；变更后按现有周报流程重新授权 |
+| `PUT /assignments/{feature}` | `revision, profileId, modelId`，或以 `profileId: null, modelId: null` 显式停用功能路由 | `200`；变更后按现有周报流程重新授权 |
 
 连接返回示例：
 
@@ -51,7 +51,7 @@ API 以 JSON 交互，敏感或动态结果使用 `Cache-Control: no-store`。�
 - 获取模型由服务端对兼容基址调用 `GET /models`。测试只发送合成文本，验证所选模型支持周报提取所需的响应结构，结果写回测试区，表单和已有生产分配保持可继续操作。[模型列表规范](https://developers.openai.com/api/reference/resources/models/methods/list)
 - 密钥仅在输入中出现，服务端继续加密保存。两个主动请求均沿用现有公开 HTTPS 出站保护，对域名解析、重定向、超时和响应体限额执行服务端检查。接口错误文案经脱敏，`502 PROVIDER_UNAVAILABLE` 或 `504 PROVIDER_TIMEOUT` 可重试。
 - 模型列表和测试响应附带 `profileRevision`（草稿为 `null`）。界面以本次请求对应的表单快照提交结果，关闭面板或修改地址、密钥、模型后丢弃旧响应。测试通过仍需在相应周报中明确授权业务调用。
-- 首版功能键 `report-extraction` 对应真实周报提取。选择模型时校验模型属于当前组织所选连接。现有保存连接迁入 `当前配置`，服务器环境默认作为可辨识的只读来源。实质调用目标或凭据修订变化时使原授权失效。历史报告保留原来的模型与来源；失败时返回当前选定连接的结果，不自动切换提供方。
+- 首版功能键 `report-extraction` 对应真实周报提取。选择模型时校验模型属于当前组织所选连接。新列表从原有设置读取 `当前配置`（`legacy`）或 `服务器环境配置`（`environment`），原有设置仍由既有入口维护。首次显式分配之前沿用原有配置，显式停用后提取请求返回 `409`。实质调用目标或凭据修订变化时使原授权失效。历史报告保留原来的模型与来源；失败时返回当前选定连接的结果，不自动切换提供方。
 
 ## 成员申请与审批
 
