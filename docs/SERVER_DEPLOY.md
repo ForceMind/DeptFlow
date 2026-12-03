@@ -1,6 +1,6 @@
 # Linux 服务器一键部署
 
-在线入口是根目录 `install-online.sh`，部署入口是 `scripts/deploy.sh`。在线安装器取得固定来源的代码、保护既有目录与本地配置，再委派部署脚本完成生产镜像构建、PostgreSQL 初始化、版本迁移、运行角色授权、首管理员初始化和应用启动。本文及部署文件不代表已经部署到用户服务器。
+在线入口是根目录 `install-online.sh`，部署入口是 `scripts/deploy.sh`。Actions 构建并验收生产镜像，由服务器按固定摘要从 GHCR 拉取。安装器取得与镜像同一提交的 Compose 配置，保护既有目录与本地配置，再完成 PostgreSQL 初始化、迁移、首管理员初始化和应用启动。
 
 ## 在线一键安装与更新
 
@@ -10,20 +10,19 @@
 bash <(curl -fsSL https://cdn.jsdelivr.net/gh/ForceMind/DeptFlow@dev/install-online.sh)
 ```
 
-脚本明确显示固定来源 `https://github.com/ForceMind/DeptFlow.git`、安装目录与目标版本。默认部署提交 `29e2dbafdedaa337a8190aee957b90b63f54eac5`。使用默认值或指定完整提交 SHA 时，GitHub 获取失败会依次尝试 GHFast、`gh-proxy.com` 和 `githubproxy.cc`。安装器只部署经 Git 校验且属于所获取 `dev` 历史的指定提交。有镜像参与时，仓库 `origin` 仍保留官方地址。Docker 基础镜像和 npm 依赖使用服务器原有的源。
+脚本显示安装目录与目标提交。使用默认值或指定完整提交 SHA 时，GitHub 获取失败会依次尝试 GHFast、`gh-proxy.com` 和 `githubproxy.cc`。这些镜像用于获取 Compose 和部署脚本。应用镜像从官方 `ghcr.io/forcemind/deptflow` 按 SHA-256 摘要拉取，镜像的 OCI 源码提交须与本地 checkout 一致。
 
 未指定目录时，识别当前目录所属的同源仓库，否则使用 `$HOME/deptflow`。首次安装从环境读取 `APP_ORIGIN`、`ADMIN_EMAIL`、`ADMIN_NAME`、`ORGANIZATION_NAME`；缺失值在 `/dev/tty` 引导填写，管理员口令仍由部署中的受控 CLI 不回显读取。无终端时必须显式提供这四个环境变量和受控口令环境，不接受命令参数传递口令。
 
 已有同源、干净 `dev` checkout 时，重复同一命令会获取源码并仅作快进更新到选定提交，再重跑部署。`.local/server/deploy.env` 和 PostgreSQL 命名卷沿用，账号及密码保留。存在未提交/未跟踪文件、异源仓库、非 `dev` 分支、无法快进的本地提交或非仓库用户目录时停止，不自动 stash、reset、clean、删除或覆盖用户目录。安装器自身的临时目录在退出时清理；不使用 sudo、不安装依赖、不改反向代理、DNS 或其他外部服务。
 
-可指定新建安装位置（父目录须已存在），并固定到已验证提交或版本标签：
+可指定安装位置（父目录须已存在）并选择其他已发布的源码提交及其对应摘要：
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/ForceMind/DeptFlow/dev/install-online.sh) --directory "$HOME/deptflow" --revision 完整40位提交SHA
-# 或使用确实存在、且已验证的版本标签：--revision vX.Y.Z
+bash <(curl -fsSL https://cdn.jsdelivr.net/gh/ForceMind/DeptFlow@dev/install-online.sh) --directory "$HOME/deptflow" --revision 完整40位提交SHA --image ghcr.io/forcemind/deptflow@sha256:已发布镜像摘要
 ```
 
-固定版本必须属于该仓库 `dev` 历史。目标早于本地 HEAD 时停止。要跟随开发分支，可显式传入 `--revision dev`。生产维护人可用 `--revision` 选择其他已验收提交。要固定安装器本身，可将下载 URL 的 `@dev` 换成已审阅的安装器提交。
+固定版本必须属于该仓库 `dev` 历史。目标早于本地 HEAD 时停止。要固定安装器本身，可将下载 URL 的 `@dev` 换成已审阅的安装器提交。
 
 需先审阅或校验安装器时，可先下载而不执行，再核对可信来源给出的 SHA256：
 
@@ -31,7 +30,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/ForceMind/DeptFlow/dev/insta
 curl -fsSL https://raw.githubusercontent.com/ForceMind/DeptFlow/dev/install-online.sh -o install-online.sh
 sha256sum install-online.sh
 # 审阅脚本并核对摘要后：
-bash install-online.sh --revision 完整40位提交SHA
+bash install-online.sh
 ```
 
 在线安装另需 Git 和 curl；维护命令依赖 Linux 常见 coreutils。安装器检查 Docker daemon 可用性与 Compose 插件，但不替维护人安装或提升账号权限。升级前的备份与维护窗口要求仍然适用。
@@ -43,20 +42,14 @@ bash install-online.sh --revision 完整40位提交SHA
 ## 前置条件与边界
 
 - Linux、Bash、`flock`、`timeout`、Docker Engine 和 Docker Compose v2，Compose 支持 `up --wait`。执行用户须能调用 Docker；脚本不安装系统软件或创建云资源。
-- 已有指向该服务器的真实域名、有效 TLS 证书和 HTTPS 反向代理。应用依赖服务端 Node.js，不能用静态托管代替。生产入口只接受 `https://真实域名`，不可带路径、查询或结尾 `/`。
-- 服务器能拉取 `node:22-bookworm-slim`、`postgres:17-bookworm` 及 npm 锁文件依赖。Node 满足项目 `>=22.12.0` 要求。首次镜像构建需要开发依赖，运行镜像只包含生产依赖、构建结果和维护脚本。
+- 已有真实域名和 HTTPS 入口，可通过同机 Cloudflare Tunnel 连接回环上游。生产入口填写 `https://真实域名`。
+- 服务器能拉取公开的 `ghcr.io/forcemind/deptflow` 生产镜像和 `postgres:17-bookworm`。首发平台为 Linux amd64。应用镜像内已包含 Node.js 和生产依赖。
 - 初次管理员的邮箱、姓名和组织名由部署人提供。管理员口令至少 12 字符，UTF-8 不超过 72 字节；交互终端不回显，不能放在命令参数里。
 - 接收真实部门资料前，须另行配置数据库加密备份、轮转、异地保存与恢复演练。此脚本不创建定时任务、不上传数据、不配置外部 AI，也不代替 [备份恢复要求](DEPLOYMENT.md#m1-最小备份与恢复)。
 
 ## 首次启动与重跑
 
-在目标服务器的仓库目录，先 checkout 已审阅提交，再执行一条命令（替换示例地址和身份）：
-
-```bash
-APP_ORIGIN=https://deptflow.example.com ADMIN_EMAIL=admin@example.com ADMIN_NAME='部门管理员' ORGANIZATION_NAME='研发部' bash scripts/deploy.sh
-```
-
-镜像构建完成后，首管理员 CLI 提示输入口令。输入不会回显。首次安装由 Docker 自动分配空闲回环端口，健康检查后输出 HTTPS 反代上游地址。显式指定 `APP_PORT` 可固定首次端口（1024–65535）。重跑和升级复用已经保存的端口；若该端口被占用，Docker 会拒绝绑定。默认项目名和镜像名按 checkout 生成。已有安装沿用保存的项目名及镜像名。可选 `DEPLOY_PROJECT` 和 `DEPLOY_IMAGE` 设置实例名，安装器会核验 Docker 对象归属，遇到其他部署时停止。
+执行上面的安装命令。首管理员 CLI 提示输入口令，输入不会回显。首次安装由 Docker 自动分配空闲回环端口，健康检查后输出上游地址。如果 `cloudflared` 在同一台服务器的宿主机运行，将 Tunnel 的服务地址指向打印出的 `http://127.0.0.1:端口`。显式指定 `APP_PORT` 可固定首次端口（1024–65535）。重跑和升级复用已经保存的端口；若该端口被占用，Docker 会拒绝绑定。安装器会核验 Docker 项目、容器、卷和网络归属。
 
 首次创建 `.local/server/deploy.env`（目录 0700、文件 0600），包含随机数据库凭据、固定 Origin、端口、Compose 项目及初始管理员元数据。部署生成的 `DEPTFLOW_AI_ENCRYPTION_KEY` 加解密组织当前密钥，随配置跨版本保留。恢复数据库时需配套恢复该加密密钥。此目录被 Git 和 Docker 构建上下文排除。文件中的姓名字段只是 Base64 编码，不是加密；文件须按密钥保管并另行备份。Docker 管理员可读取容器环境变量。
 
@@ -66,13 +59,13 @@ APP_ORIGIN=https://deptflow.example.com ADMIN_EMAIL=admin@example.com ADMIN_NAME
 bash scripts/deploy.sh
 ```
 
-重跑沿用配置和 PostgreSQL 命名卷；不会重新生成数据库密码，不会重建已有管理员、改变其姓名或重置口令。配置邮箱在指定组织仍是管理员时，跳过 bootstrap，甚至不读取传入的口令。若存在同邮箱的其他账号或同名组织，脚本停止，要求维护人核对状态，不自动提权或创建重复组织。初始管理员被更名、撤销管理员身份或删除后，部署也可能停止，须先以受控账号流程核实处理。
+从镜像入口安装后，重跑沿用已保存的镜像摘要、配置和 PostgreSQL 命名卷。配置邮箱在指定组织仍是管理员时，跳过 bootstrap。若存在同邮箱的其他账号或同名组织，脚本停止，要求维护人核对状态。初始管理员被更名、撤销管理员身份或删除后，须先以受控账号流程核实处理。
 
 重跑时传入与已保存配置不同的 Origin、端口、实例名、镜像名或管理员信息会失败，避免误连其他实例。部署值以保存文件为准，宿主机同名数据库环境变量不会覆盖它。正式改域名、改端口、轮换数据库密码须按受控变更处理；单改配置文件不会修改卷内 PostgreSQL 角色口令。**不要删除配置后对既有卷重新生成随机凭据。**
 
 ## 服务路径与数据库权限
 
-1. 构建当前 checkout；所有服务使用同一生产应用镜像。
+1. 拉取固定应用镜像，核对其源码提交。应用、配置初始化、迁移和首管理员使用同一摘要。
 2. `db` 启动并通过 PostgreSQL 就绪检查。空卷由官方镜像执行 `deploy/init-db.sh`，创建数据库与两个独立登录角色；已有卷不会再次执行初始化。
 3. 独立 `migrate` 一次性容器以 `deptflow_migrate` 执行 `scripts/migrate.mjs` 和 `db/runtime-grants.sql`。已有迁移校验值必须匹配，新迁移按版本应用；失败阻止后续启动。
 4. 独立 `bootstrap` 容器以受控迁移连接查询首管理员，并只在完全不存在时调用现有 `account bootstrap` CLI。数据库 advisory lock 串行化相同部署入口。
