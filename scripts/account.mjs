@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { stdin, stdout } from "node:process";
+import { emitKeypressEvents } from "node:readline";
 import { parseArgs } from "node:util";
 import bcrypt from "bcryptjs";
 import pg from "pg";
@@ -14,66 +15,89 @@ const usage = `账号管理（只输出 ID，不输出口令）
 member 角色只加入组织；editor/viewer 必须明确指定同一组织内的工作空间。
 密码重置将撤销该账号全部会话。`;
 
+const passwordPrompt = "请输入口令（不回显）：";
+const passwordRequirements = "口令至少 12 个字符，UTF-8 编码不超过 72 字节。";
+const validPassword = (password) => [...password].length >= 12 && Buffer.byteLength(password, "utf8") <= 72;
+
 async function passwordInput() {
   if (process.env.ACCOUNT_PASSWORD !== undefined) {
     const password = process.env.ACCOUNT_PASSWORD;
     delete process.env.ACCOUNT_PASSWORD;
-    return validatePassword(password);
+    if (!validPassword(password)) throw new Error(passwordRequirements);
+    return password;
   }
   if (!stdin.isTTY || !stdout.isTTY || typeof stdin.setRawMode !== "function")
     throw new Error(
       "非交互环境须通过 ACCOUNT_PASSWORD 传入口令，禁止通过命令参数传入口令。",
     );
-  stdout.write("请输入口令（不回显）：");
   return new Promise((resolve, reject) => {
-    let password = "";
+    const password = [];
+    let bytes = 0;
+    let overflow = false;
+    let skipLineFeed = false;
     const previousRaw = stdin.isRaw;
-    const finish = (error) => {
-      stdin.off("data", onData);
-      stdin.setRawMode(previousRaw);
+    const finish = (error, value) => {
+      stdin.off("keypress", onKey);
+      stdin.off("end", cancel);
+      stdin.off("close", cancel);
+      stdin.off("error", cancel);
+      if (!stdin.destroyed) {
+        try { stdin.setRawMode(previousRaw); }
+        catch (cause) { error ??= cause; }
+      }
       stdin.pause();
       stdout.write("\n");
       if (error) reject(error);
-      else {
-        try {
-          resolve(validatePassword(password));
-        } catch (cause) {
-          reject(cause);
+      else resolve(value);
+    };
+    const cancel = () => finish(new Error("已取消。"));
+    const onKey = (text, key) => {
+      if (key.ctrl && (key.name === "c" || key.name === "d")) {
+        cancel();
+        return;
+      }
+      const ignoreLineFeed = skipLineFeed && key.sequence === "\n";
+      skipLineFeed = false;
+      if (ignoreLineFeed) return;
+      if (key.name === "return" || key.name === "enter") {
+        const value = password.join("");
+        if (!overflow && validPassword(value)) {
+          finish(undefined, value);
+          return;
+        }
+        password.length = 0;
+        bytes = 0;
+        overflow = false;
+        skipLineFeed = key.sequence === "\r";
+        stdout.write(`\n${passwordRequirements}\n${passwordPrompt}`);
+        return;
+      }
+      if (overflow) return;
+      if (key.name === "backspace" && password.length) {
+        bytes -= Buffer.byteLength(password.pop(), "utf8");
+      } else if (text && !key.ctrl && !key.meta && !/[\u0000-\u001f\u007f-\u009f]/u.test(text)) {
+        for (const char of text) {
+          bytes += Buffer.byteLength(char, "utf8");
+          if (bytes > 1024) {
+            overflow = true;
+            break;
+          }
+          password.push(char);
         }
       }
     };
-    const onData = (chunk) => {
-      for (const char of chunk) {
-        if (char === "\u0003") {
-          finish(new Error("已取消。"));
-          return;
-        }
-        if (char === "\r" || char === "\n") {
-          finish();
-          return;
-        }
-        if (char === "\u007f" || char === "\b")
-          password = password.slice(0, -1);
-        else if (char >= " ") password += char;
-        if (Buffer.byteLength(password, "utf8") > 1024) {
-          finish(new Error("口令过长。"));
-          return;
-        }
-      }
-    };
-    stdin.setEncoding("utf8");
     stdin.setRawMode(true);
+    emitKeypressEvents(stdin);
+    stdin.on("keypress", onKey);
+    stdin.once("end", cancel);
+    stdin.once("close", cancel);
+    stdin.once("error", cancel);
+    stdout.write(passwordPrompt);
     stdin.resume();
-    stdin.on("data", onData);
   });
 }
-function validatePassword(password) {
-  if ([...password].length < 12 || Buffer.byteLength(password, "utf8") > 72)
-    throw new Error("口令至少 12 个字符，UTF-8 编码不超过 72 字节。");
-  return password;
-}
 function text(value, name) {
-  if (!value?.trim() || value.trim().length > 120)
+  if (!value?.trim() || [...value.trim()].length > 120)
     throw new Error(`${name}须为 1–120 个字符。`);
   return value.trim();
 }

@@ -84,10 +84,11 @@ elif [[ $mode == public ]]; then
   fi
   if ! grep -Fq '口令至少 12 个字符' "$first_log"; then cat "$first_log" >&2; exit 1; fi
   first_state=$(state_signature)
-  DEPTFLOW_TEST_BLOCK_PULL=1 bash <(cat "$RELEASE_ENTRY") --directory "$target"
+  DEPTFLOW_TEST_BLOCK_PULL=1 python3 "$checkout/scripts/verify-password-tty.py" "$RELEASE_ENTRY" --directory "$target"
   [[ $(state_signature) == "$first_state" ]]
 else
-  bash "$checkout/install-online.sh" --directory "$target" --revision "$GITHUB_SHA" --image "$image"
+  python3 "$checkout/scripts/verify-password-tty.py" "$checkout/install-online.sh" --directory "$target" \
+    --revision "$GITHUB_SHA" --image "$image"
 fi
 
 node "$target/scripts/deploy-smoke.mjs" "${smoke_flags[@]}"

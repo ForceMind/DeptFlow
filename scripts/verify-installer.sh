@@ -166,7 +166,7 @@ diff -u <(printf '%s\n' origin ghfast.top gh-proxy.com githubproxy.cc) "$INSTALL
 # Run with a controlling terminal and no pre-filled deployment values, like an SSH install.
 unset INSTALLER_SIMULATE_OUTAGE
 export INSTALLER_ENTRY="$installer" INSTALLER_INTERACTIVE_TARGET="$test_root/interactive" INSTALLER_INTERACTIVE_REVISION="$first"
-if ! printf '%s\n' "$APP_ORIGIN" "$ADMIN_EMAIL" "$ADMIN_NAME" "$ORGANIZATION_NAME" |
+if ! printf '%s\n' 'installer.example.com' "$APP_ORIGIN" 'invalid-email' "$ADMIN_EMAIL" '' "$ADMIN_NAME" '' "$ORGANIZATION_NAME" |
     env -u APP_ORIGIN -u ADMIN_EMAIL -u ADMIN_NAME -u ORGANIZATION_NAME timeout 30s script -q -e \
       -c 'bash "$INSTALLER_ENTRY" --directory "$INSTALLER_INTERACTIVE_TARGET" --revision "$INSTALLER_INTERACTIVE_REVISION"' \
       /dev/null > "$test_root/interactive.log"; then
@@ -174,8 +174,15 @@ if ! printf '%s\n' "$APP_ORIGIN" "$ADMIN_EMAIL" "$ADMIN_NAME" "$ORGANIZATION_NAM
   exit 1
 fi
 for prompt in 'HTTPS 访问地址（例如 https://deptflow.example.com）：' '首管理员邮箱：' '首管理员姓名：' '组织名称：'; do
-  grep -Fq "$prompt" "$test_root/interactive.log" || { printf 'Missing installer prompt: %s\n' "$prompt" >&2; exit 1; }
+  [[ $(grep -Fo "$prompt" "$test_root/interactive.log" | wc -l) -eq 2 ]] || {
+    printf 'Expected the installer to re-prompt only the incorrect field: %s\n' "$prompt" >&2
+    exit 1
+  }
 done
+APP_ORIGIN=installer.example.com expect_failure --directory "$test_root/invalid-origin" --revision "$first"
+grep -Fq 'APP_ORIGIN 无效' "$test_root/rejected.log"
+ADMIN_EMAIL=invalid-email expect_failure --directory "$test_root/invalid-email" --revision "$first"
+grep -Fq 'ADMIN_EMAIL 无效' "$test_root/rejected.log"
 [[ $(wc -l < "$INSTALLER_TEST_LOG") -eq 6 ]]
 
 expect_failure --directory "$test_root/invalid-image" --revision "$first" --image ghcr.io/forcemind/deptflow:latest

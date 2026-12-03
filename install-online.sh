@@ -141,15 +141,52 @@ else
 fi
 [[ -f $directory/scripts/deploy.sh ]] || fail '该版本没有 scripts/deploy.sh，无法部署。'
 if [[ ! -f $directory/.local/server/deploy.env ]]; then
-  prompt() {
-    local key=$1 label=$2 value
-    if [[ -z ${!key:-} ]]; then
-      if ! read -r -p "$label：" value </dev/tty; then
-        fail "非交互环境须显式设置 $key。"
-      fi
-      [[ -n $value ]] || fail "$key 不能为空。"
-      printf -v "$key" '%s' "$value"
+  input_error() {
+    local key=$1 value=$2 authority hostname port
+    if [[ $key != APP_ORIGIN ]]; then
+      value=${value#"${value%%[![:space:]]*}"}
+      value=${value%"${value##*[![:space:]]}"}
     fi
+    case "$key" in
+      APP_ORIGIN)
+        authority=${value#https://}
+        hostname=${authority%%:*}
+        port=${authority#*:}
+        local label='[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?'
+        local suffix='[a-z]([a-z0-9-]{0,61}[a-z0-9])?'
+        if [[ $value == https://* && ${#hostname} -le 253 && $hostname =~ ^($label\.)+$suffix$ ]] &&
+           [[ $authority == "$hostname" || ( $port =~ ^(0|[1-9][0-9]{0,4})$ && $port -le 65535 && $port != 443 ) ]]; then
+          return 0
+        fi
+        printf '%s\n' '请输入完整 HTTPS 域名，例如 https://deptflow.example.com，结尾不要加斜杠。'
+        ;;
+      ADMIN_EMAIL)
+        if [[ ${#value} -le 254 && $value =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ ]]; then return 0; fi
+        printf '%s\n' '请输入有效的首管理员邮箱。'
+        ;;
+      *)
+        if [[ $value =~ [^[:space:]] && ${#value} -le 120 ]]; then return 0; fi
+        printf '%s 须为 1–120 个字符。\n' "$3"
+        ;;
+    esac
+  }
+  prompt() {
+    local key=$1 label=$2 value message
+    if [[ -v $key ]]; then
+      value=${!key}
+      message=$(input_error "$key" "$value" "$label")
+      [[ -z $message ]] || fail "$key 无效。$message"
+    else
+      while true; do
+        if ! read -r -p "$label：" value </dev/tty; then
+          fail "未读取到 $key。非交互环境须通过环境变量提供。"
+        fi
+        message=$(input_error "$key" "$value" "$label")
+        [[ -n $message ]] || break
+        printf '%s\n' "$message" >&2
+      done
+    fi
+    printf -v "$key" '%s' "$value"
     export "$key"
   }
   prompt APP_ORIGIN 'HTTPS 访问地址（例如 https://deptflow.example.com）'

@@ -67,7 +67,7 @@ try {
       throw new Error("首次部署须提供有效 ADMIN_EMAIL。");
     const encodeName = (key) => {
       const value = process.env[key]?.trim();
-      if (!value || value.length > 120) throw new Error(`${key} 须为 1–120 字符。`);
+      if (!value || [...value].length > 120) throw new Error(`${key} 须为 1–120 字符。`);
       return Buffer.from(value).toString("base64");
     };
     const migrationPassword = randomBytes(32).toString("hex");
