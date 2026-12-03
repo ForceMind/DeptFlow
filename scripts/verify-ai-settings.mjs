@@ -73,5 +73,50 @@ export async function verifyAiSettings(
   }
   assert.equal((await object(a, "GET", analysis)).config.enabled, false);
   await request(a, "POST", analysis, { action: "authorize" }, 409);
+
+  const profiles = "/api/orgs/" + oa + "/ai/profiles";
+  const assignments = "/api/orgs/" + oa + "/ai/assignments";
+  const assign = assignments + "/report-extraction";
+  const draft = { name: "周报主网关", baseUrl: update.baseUrl, modelIds: ["model-alpha", "model-beta"], apiKey: key };
+  await request(editor, "POST", profiles, draft, 403);
+  await request(b, "GET", profiles, undefined, 404);
+  const named = await object(a, "POST", profiles, draft, 201);
+  assert.equal(named.revision, 1);
+  assert.equal(named.keyConfigured, true);
+  assert.ok(!JSON.stringify(named).includes(key));
+  assert.ok((await object(a, "GET", profiles)).items.some((item) => item.id === "legacy" && item.keyConfigured === false));
+  const alternate = await object(a, "POST", profiles, { ...draft, name: "周报备用网关", apiKey: key + "-backup" }, 201);
+  await request(b, "PATCH", "/api/orgs/" + foreign + "/ai/profiles/" + named.id, { revision: 1, name: "异组织" }, 404);
+  await request(b, "POST", "/api/orgs/" + foreign + "/ai/model-list", { profileId: named.id, revision: 1 }, 404);
+  await request(a, "PUT", assign, { revision: 0, profileId: named.id, modelId: "unknown-model" }, 422);
+  const route = { revision: 0, profileId: named.id, modelId: "model-alpha" };
+  const routed = await object(a, "PUT", assign, route);
+  assert.equal(routed.revision, 1);
+  assert.equal(routed.authorized, false);
+  assert.equal((await object(a, "GET", analysis)).config.model, "model-alpha");
+  assert.equal((await object(a, "POST", analysis, { action: "authorize" })).config.enabled, true);
+  assert.equal((await object(a, "PUT", assign, route)).revision, 1);
+
+  const updated = await object(a, "PATCH", profiles + "/" + named.id, {
+    revision: named.revision, name: "周报主连接", modelIds: [...draft.modelIds, "unused-model"],
+  });
+  assert.equal((await object(a, "GET", assignments)).items[0].authorized, true);
+  await request(a, "PATCH", profiles + "/" + named.id, { revision: updated.revision, modelIds: ["model-beta"] }, 409);
+  await request(a, "POST", profiles + "/" + named.id + "/archive", { revision: updated.revision }, 409);
+  await request(a, "PATCH", profiles + "/" + named.id, { revision: updated.revision, baseUrl: "https://another.example.test/v1" }, 422);
+
+  const switched = await object(a, "PUT", assign, { revision: 1, profileId: alternate.id, modelId: "model-alpha" });
+  assert.equal(switched.authorized, false);
+  assert.equal((await object(a, "GET", analysis)).config.enabled, false);
+  await request(a, "PUT", assign, { revision: 1, profileId: null, modelId: null }, 409);
+  const disabled = await object(a, "PUT", assign, { revision: 2, profileId: null, modelId: null });
+  assert.equal(disabled.configured, false);
+  assert.equal((await object(a, "GET", analysis)).config.configured, false);
+  await object(a, "POST", profiles + "/" + named.id + "/archive", { revision: updated.revision });
+  assert.ok(!(await object(a, "GET", profiles)).items.some((item) => item.id === named.id));
+  assert.deepEqual((await object(b, "GET", "/api/orgs/" + foreign + "/ai/profiles")).items.map((item) => item.source), ["environment"]);
+  await restart();
+  assert.deepEqual((await object(a, "GET", assignments)).items[0], disabled);
   console.log("PASS 组织 AI 配置权限、拒绝非 HTTPS 私网地址、密钥加密、配置变更重新授权与重启回读");
+  console.log("PASS AI 多连接、模型分配、显式停用、版本冲突、历史授权边界与租户隔离");
 }

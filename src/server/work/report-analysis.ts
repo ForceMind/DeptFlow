@@ -5,7 +5,7 @@ import { transaction } from "../db";
 import { HttpError, readJson } from "../http";
 import { planWeek } from "./plans";
 import { analysisEndpoint, analysisPromptVersion, analysisProvider, extractReport } from "./report-analysis-provider";
-import { resolvedAiSettings } from "./ai-settings";
+import { resolvedReportAiSettings } from "./ai-profiles";
 import { orgRole, workspaceAccess } from "./service";
 import { validId, version } from "./validation";
 
@@ -37,11 +37,11 @@ async function policy(db: PoolClient, org: string): Promise<Policy | null> {
   return (await db.query<Policy>(`SELECT id,version,enabled,provider,model,authorized_by AS "authorizedBy",
     created_at AS "createdAt",settings_fingerprint AS "settingsFingerprint" FROM report_ai_policies WHERE organization_id=$1 ORDER BY version DESC LIMIT 1`, [org])).rows[0] ?? null;
 }
-function publicConfig(current: Policy | null, settings: Awaited<ReturnType<typeof resolvedAiSettings>>) {
+function publicConfig(current: Policy | null, settings: Awaited<ReturnType<typeof resolvedReportAiSettings>>) {
   const configured = settings.config;
   const provider = configured ? analysisEndpoint(configured) : analysisProvider;
   const matchingFingerprint = current?.settingsFingerprint === settings.fingerprint
-    || (current?.settingsFingerprint == null && settings.visible.source === "environment");
+    || (current?.settingsFingerprint == null && settings.legacyEnvironmentFallback && settings.visible.source === "environment");
   const visiblePolicy = current ? { id: current.id, version: current.version, enabled: current.enabled,
     provider: current.provider, model: current.model, authorizedBy: current.authorizedBy, createdAt: current.createdAt } : null;
   return {
@@ -84,7 +84,7 @@ async function readAnalysis(db: PoolClient, scope: string[]) {
     });
     return { ...item, evidenceOffset: original.body.indexOf(item.evidence), history, decision: history[0] ?? null, candidates };
   });
-  return { config: publicConfig(current, await resolvedAiSettings(db, scope[0])), source: original, run, items, tasks };
+  return { config: publicConfig(current, await resolvedReportAiSettings(db, scope[0])), source: original, run, items, tasks };
 }
 
 export async function reportAnalysis(request: Request, actor: string, org: string, path: string[]) {
@@ -108,7 +108,7 @@ export async function reportAnalysis(request: Request, actor: string, org: strin
         await authorize(db, org, workspace, actor, true);
         const original = await source(db, scope);
         const current = await policy(db, org);
-        const settings = await resolvedAiSettings(db, org);
+        const settings = await resolvedReportAiSettings(db, org);
         const config = settings.config;
         if (!config || !publicConfig(current, settings).enabled) throw new HttpError(409, "AI 提取默认关闭，请先配置服务并由组织管理员明确授权当前模型。");
         const run = await existingRun(db, scope);
@@ -128,7 +128,7 @@ export async function reportAnalysis(request: Request, actor: string, org: strin
         await authorize(db, org, workspace, actor, true);
         await source(db, scope);
         const current = await policy(db, org);
-        const settings = await resolvedAiSettings(db, org);
+        const settings = await resolvedReportAiSettings(db, org);
         if (current?.id !== prepared.current.id || settings.fingerprint !== prepared.fingerprint || !publicConfig(current, settings).enabled)
           throw new HttpError(409, "组织授权或模型已变化，分析结果未保存，请重新核对。");
         if (!(await existingRun(db, scope))) {
@@ -149,7 +149,7 @@ export async function reportAnalysis(request: Request, actor: string, org: strin
     await source(db, scope);
     if (input) {
       const current = await policy(db, org);
-      const settings = await resolvedAiSettings(db, org);
+      const settings = await resolvedReportAiSettings(db, org);
       const config = settings.config;
       if (input.action === "authorize" && !config) throw new HttpError(409, "服务尚未配置 API key 和模型；AI 保持关闭。");
       const model = config?.model ?? current?.model ?? "unconfigured";

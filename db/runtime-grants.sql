@@ -13,3 +13,5 @@ GRANT SELECT, INSERT ON report_import_batches TO deptflow_app;
 GRANT SELECT, INSERT ON report_ai_policies, report_analysis_runs, report_analysis_items, report_analysis_decisions TO deptflow_app;
 GRANT SELECT, INSERT ON organization_ai_settings TO deptflow_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON organization_ai_secrets TO deptflow_app;
+GRANT SELECT, INSERT, UPDATE ON organization_ai_profiles, organization_ai_assignments TO deptflow_app;
+GRANT INSERT ON organization_ai_profile_audit TO deptflow_app;

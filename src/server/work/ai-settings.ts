@@ -51,6 +51,9 @@ function view(row: SettingsRow | null, env: Env = process.env): SettingsView {
   const configured = analysisConfig(env);
   return { baseUrl: defaultBaseUrl, model: configured?.model ?? "", keyConfigured: Boolean(configured), revision: 0, source: configured ? "environment" : "none" };
 }
+export async function legacyAiSettingsView(db: PoolClient, org: string): Promise<SettingsView> {
+  return view(await latestSettings(db, org));
+}
 export async function resolvedAiSettings(db: PoolClient, org: string) {
   const row = await latestSettings(db, org);
   const visible = view(row);

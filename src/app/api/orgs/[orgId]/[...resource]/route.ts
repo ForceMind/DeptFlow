@@ -17,6 +17,7 @@ import { reportImports } from "../../../../../server/work/report-imports";
 import { reportAnalysis } from "../../../../../server/work/report-analysis";
 import { aiSettings } from "../../../../../server/work/ai-settings";
 import { aiProbe } from "../../../../../server/work/ai-probes";
+import { aiAssignments, aiProfiles } from "../../../../../server/work/ai-profiles";
 import {
   parseInput,
   parseWorkPath,
@@ -36,6 +37,10 @@ async function handle(request: Request, context: Context): Promise<Response> {
       return json(await aiSettings(request, user.id, orgId));
     if (resource[0] === "ai" && resource.length === 2 && (resource[1] === "model-list" || resource[1] === "model-test"))
       return json(await aiProbe(request, user.id, orgId, resource[1]));
+    if (resource[0] === "ai" && resource[1] === "profiles")
+      return json(await aiProfiles(request, user.id, orgId, resource.slice(1)), resource.length === 2 && request.method === "POST" ? 201 : 200);
+    if (resource[0] === "ai" && resource[1] === "assignments")
+      return json(await aiAssignments(request, user.id, orgId, resource.slice(1)));
     if (resource[0] === "workspaces" && resource[2] === "report-analysis")
       return json(await reportAnalysis(request, user.id, orgId, resource));
     if (resource[0] === "workspaces" && resource[2] === "report-imports")
@@ -90,3 +95,4 @@ export const GET = handle;
 export const POST = handle;
 export const PATCH = handle;
 export const DELETE = handle;
+export const PUT = handle;

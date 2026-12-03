@@ -3,12 +3,13 @@ import { transaction } from "../db";
 import { HttpError, readJson } from "../http";
 import { normalizeBaseUrl, publicHttpsRequest } from "./ai-egress";
 import { resolvedAiSettings } from "./ai-settings";
+import { aiProfileReference, profileKey, storedAiProfile } from "./ai-profiles";
 import { orgRole } from "./service";
 
 const baseUrlField = z.string().trim().min(1).max(2048);
 const modelField = z.string().trim().min(1).max(200).refine((value) => !/[\x00-\x1f\x7f]/.test(value));
 const keyField = z.string().trim().min(1).max(8192).refine((value) => !/[\x00-\x1f\x7f]/.test(value));
-const reference = { profileId: z.enum(["legacy", "environment"]), revision: z.number().int().min(0) };
+const reference = { profileId: aiProfileReference, revision: z.number().int().min(0) };
 const draft = { baseUrl: baseUrlField, apiKey: keyField };
 const modelListInput = z.union([z.object(draft).strict(), z.object(reference).strict()]);
 const modelTestInput = z.union([z.object({ ...draft, modelId: modelField }).strict(), z.object({ ...reference, modelId: modelField }).strict()]);
@@ -35,6 +36,15 @@ export async function aiProbe(request: Request, actor: string, org: string, acti
   const destination = await transaction(async (db) => {
     if (await orgRole(db, org, actor) !== "admin") throw new HttpError(403, "仅组织管理员可测试 AI 连接。");
     if ("baseUrl" in input) return { baseUrl: normalizeBaseUrl(input.baseUrl), key: input.apiKey, profileRevision: null };
+    if (input.profileId !== "legacy" && input.profileId !== "environment") {
+      const profile = await storedAiProfile(db, org, input.profileId);
+      if (!profile) throw new HttpError(404, "未找到当前组织的 AI 连接。");
+      if (profile.revision !== input.revision)
+        throw new HttpError(409, "配置已更新，请读取最新版本后重试。", "REVISION_CONFLICT");
+      const key = profileKey(profile, org);
+      if (!key) throw new HttpError(422, "该连接尚未设置密钥。", "PROVIDER_CREDENTIALS_REQUIRED");
+      return { baseUrl: profile.baseUrl, key, profileRevision: profile.revision };
+    }
     const saved = await resolvedAiSettings(db, org);
     const expected = input.profileId === "legacy" ? "custom" : "environment";
     if (saved.visible.source !== expected) throw new HttpError(404, "未找到当前组织的 AI 连接。");
