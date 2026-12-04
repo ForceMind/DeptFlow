@@ -1,0 +1,546 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DeptFlow · 风险与问题交互线稿</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --canvas: #f3f6ff; --surface: #fff; --ink: #202c4c; --muted: #53617f;
+      --line: #d8e0f1; --nav: #23335e; --blue: #315bcd; --blue-soft: #e8eeff;
+      --violet: #6950ba; --violet-soft: #f0eaff; --amber: #835415; --amber-soft: #fff3db;
+      --coral: #9d433c; --coral-soft: #ffefed;
+      font: 15px/1.55 "Segoe UI", "Microsoft YaHei UI", sans-serif;
+      color: var(--ink); background: #e8edf9;
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; padding: 12px clamp(8px, 2vw, 28px) 28px; }
+    h1, h2, h3, p, dl, dd { margin: 0; overflow-wrap: anywhere; }
+    h1 { font-size: clamp(26px, 4vw, 34px); line-height: 1.2; }
+    h2 { font-size: 19px; }
+    h3 { font-size: 16px; }
+    ul, ol { padding-left: 20px; margin: 0; }
+    label { display: grid; gap: 5px; font-weight: 650; min-width: 0; }
+    fieldset { margin: 0; padding: 0; min-width: 0; border: 0; }
+    input, select, textarea, button { font: inherit; }
+    input:not([type="checkbox"]), select, textarea {
+      width: 100%; min-width: 0; min-height: 44px; background: var(--surface);
+      color: var(--ink); padding: 8px 10px; border: 1px solid #aebcda; border-radius: 5px;
+    }
+    textarea { min-height: 88px; resize: vertical; }
+    a { color: var(--blue); }
+    button, summary { cursor: pointer; }
+    button {
+      min-height: 44px; padding: 7px 12px; color: var(--blue); font-weight: 650;
+      background: var(--surface); border: 1px solid #aebcda; border-radius: 5px;
+    }
+    a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible {
+      outline: 3px solid var(--blue); outline-offset: 3px;
+    }
+    button:disabled { cursor: default; opacity: .65; }
+    .review, .preview-frame, .preview-tools { max-width: 1320px; margin-inline: auto; }
+    .review { padding: 4px 0 14px; }
+    .review > summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; font-weight: 700; }
+    .review-body { padding: 12px; }
+    .review-body label { width: min(100%, 320px); }
+    .preview-tools { justify-content: flex-end; padding-bottom: 10px; }
+    .preview-frame { container-type: inline-size; }
+    .preview-frame.phone { max-width: 390px; }
+    .workspace { display: grid; grid-template-columns: 216px minmax(0, 1fr); min-height: 650px; border: 1px solid var(--line); border-radius: 8px; background: var(--canvas); }
+    .sidebar { padding: 20px 14px; background: var(--nav); color: #eef3ff; border-radius: 7px 0 0 7px; }
+    .brand { display: flex; gap: 10px; align-items: center; margin-bottom: 18px; font-weight: 750; font-size: 19px; }
+    .mark { background: linear-gradient(145deg, #5276ef, #8e6be3); border-radius: 8px; color: white; width: 36px; height: 36px; display: grid; place-items: center; }
+    .mobile-name { display: none; }
+    .nav-actions { display: grid; gap: 6px; }
+    .nav-actions button { text-align: left; background: transparent; color: inherit; border-color: transparent; }
+    .nav-actions [aria-current="page"] { background: #3c518b; box-shadow: inset 3px 0 #a7baff; }
+    .nav-actions button:focus-visible { outline-color: #b8caff; }
+    .bar { display: flex; justify-content: space-between; gap: 8px; align-items: center; min-height: 56px; border-bottom: 1px solid var(--line); padding: 7px 24px; background: var(--surface); }
+    .screen { padding: 20px 24px 24px; min-width: 0; }
+    .stack { display: grid; gap: 14px; align-content: start; min-width: 0; }
+    .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+    .between { justify-content: space-between; }
+    .columns { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(220px, 1fr); grid-template-areas: "impact responsibility" "timeline responsibility"; align-items: start; gap: 14px; }
+    .impact-context { grid-area: impact; }
+    .responsibility-context { grid-area: responsibility; }
+    .timeline-context { grid-area: timeline; }
+    .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+    .metrics dd { margin-top: 3px; font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .panel { border: 1px solid var(--line); border-radius: 7px; background: var(--surface); padding: 15px; min-width: 0; }
+    .panel > p { margin-top: 5px; }
+    .primary { color: white; background: var(--blue); border-color: var(--blue); }
+    .chip { display: inline-flex; width: fit-content; align-items: center; color: var(--violet); background: var(--violet-soft); border-radius: 5px; padding: 3px 8px; font-size: 13px; }
+    .chip[data-tone="blocked"] { color: var(--coral); background: var(--coral-soft); }
+    .chip[data-tone="risk"] { color: var(--amber); background: var(--amber-soft); }
+    .muted, dt, small { color: var(--muted); }
+    .list { display: grid; gap: 8px; list-style: none; padding: 0; }
+    .list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; border-top: 1px solid var(--line); padding-top: 10px; }
+    .list li p { margin-top: 2px; }
+    .summary-list > div, .timeline li { border-top: 1px solid var(--line); padding: 8px 0; }
+    .timeline li p { white-space: pre-wrap; }
+    .summary-list dd, .preserve { white-space: pre-wrap; }
+    .checks { display: flex; gap: 8px; align-items: center; min-height: 44px; }
+    .notice { border-radius: 5px; padding: 9px 12px; color: var(--blue); background: var(--blue-soft); }
+    .notice[data-error="true"] { color: var(--coral); background: var(--coral-soft); }
+    .notice:empty { display: none; }
+    .form-actions { display: flex; justify-content: flex-end; gap: 8px; }
+    .form-actions > * { max-width: 100%; }
+    .source-box > summary { color: var(--blue); min-height: 44px; padding: 9px 0; }
+    #close-context { border-color: #dbcb9c; background: #fffbf2; }
+    @container (max-width: 840px) {
+      .workspace { display: block; min-height: auto; }
+      .sidebar { padding: 6px 12px; border-radius: 7px 7px 0 0; }
+      .brand { display: none; }
+      .nav-actions { display: flex; gap: 4px; flex-wrap: wrap; }
+      .nav-actions [aria-current="page"] { box-shadow: inset 0 -3px #a7baff; }
+      .mobile-name { display: inline; font-weight: 700; }
+      .screen, .bar { padding-inline: 14px; }
+    }
+    @container (max-width: 620px) {
+      .columns, .fields { grid-template-columns: minmax(0, 1fr); }
+      .columns { grid-template-areas: "impact" "responsibility" "timeline"; }
+      .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .list li { align-items: flex-start; flex-direction: column; }
+      .form-actions { position: sticky; bottom: 0; z-index: 1; margin: 0 -6px -6px; padding: 8px 6px max(8px, env(safe-area-inset-bottom)); background: var(--surface); border-top: 1px solid var(--line); }
+      .form-actions .primary { flex: 1; }
+      .form-actions button { white-space: normal; }
+    }
+  </style>
+</head>
+<body>
+  <details class="review">
+    <summary>交互评审 <span class="chip">示例数据 · 点击体验</span></summary>
+    <div class="panel review-body stack">
+      <p>可在驾驶舱打开「联调环境证书过期」，登记跟进，再填写解决说明。也可在「风险与问题」分别登记风险和问题。</p>
+      <label>切换评审状态
+        <select id="scenario">
+          <option value="normal">可编辑 · 正常</option>
+          <option value="viewer">空间查看者 · 只读</option>
+          <option value="empty">当前范围暂无记录</option>
+          <option value="read-error">下一次读取失败</option>
+          <option value="unavailable">详情已不可访问</option>
+          <option value="write-error">下一次保存失败</option>
+          <option value="conflict">下一次保存遇到版本冲突</option>
+        </select>
+      </label>
+      <p class="muted">窄屏使用单列详情和表单，保存与取消随表单停靠在底部。同一页面内的示例改动会随刷新重置。</p>
+      <a href="09-risk-dashboard-visual.html">查看已确认的蓝紫效果稿</a>
+    </div>
+  </details>
+
+  <div class="preview-tools row"><button id="preview-phone" type="button" aria-pressed="false">手机宽度预览</button></div>
+  <div id="preview-frame" class="preview-frame"><div class="workspace">
+    <aside class="sidebar" aria-label="工作台导航">
+      <div class="brand"><span class="mark" aria-hidden="true">D</span>DeptFlow</div>
+      <nav class="nav-actions" aria-label="工作台页面">
+        <button id="nav-dashboard" type="button" aria-current="page">管理驾驶舱</button>
+        <button id="nav-list" type="button">风险与问题</button>
+      </nav>
+    </aside>
+    <main>
+      <header class="bar"><p><span class="mobile-name">DeptFlow · </span>游戏研发部</p><span class="chip">示例数据</span></header>
+      <div class="screen stack">
+        <p id="announcement" class="notice" role="status"></p>
+
+        <section id="dashboard" class="stack" aria-labelledby="dashboard-heading">
+          <div><h1 id="dashboard-heading" tabindex="-1">管理驾驶舱</h1><p class="muted">本周 11 月 30 日 – 12 月 6 日 · 上海时间</p></div>
+          <dl class="metrics" aria-label="本周进度">
+            <div class="panel"><dt>项目</dt><dd>3</dd></div><div class="panel"><dt>任务完成</dt><dd>14 / 22</dd></div>
+            <div class="panel"><dt>本周计划完成</dt><dd>7 / 10</dd></div><div class="panel"><dt>逾期里程碑</dt><dd>1</dd></div>
+          </dl>
+          <section class="panel stack" aria-labelledby="blockers-heading">
+            <div class="row between"><h2 id="blockers-heading">需要介入</h2><span id="blocker-count" class="chip" data-tone="blocked"></span></div>
+            <ul id="blockers" class="list"></ul>
+            <p id="empty-blockers" class="muted" hidden>当前可见项目暂无交付阻塞。</p>
+            <ul id="priority-risks" class="list"></ul>
+          </section>
+        </section>
+
+        <section id="register-list" class="stack" aria-labelledby="list-heading" hidden>
+          <div class="row between"><div><h1 id="list-heading" tabindex="-1">风险与问题</h1><p class="muted">跟进项目风险、问题及历史处理记录。</p></div><button id="new-record" type="button" class="primary">登记风险或问题</button></div>
+          <div class="row between">
+            <label>项目<select id="filter-project"><option value="">全部可见项目</option><option>社交大厅</option><option>冬日活动</option></select></label>
+            <p id="viewer-label" class="chip" hidden>空间查看者 · 只读</p>
+          </div>
+          <section class="panel stack" aria-labelledby="issues-heading"><h2 id="issues-heading">已发生问题</h2><ul id="issues" class="list"></ul><p id="empty-issues" class="muted" hidden>当前范围暂无已发生问题。</p></section>
+          <section class="panel stack" aria-labelledby="risks-heading"><h2 id="risks-heading">潜在风险</h2><ul id="risks" class="list"></ul><p id="empty-risks" class="muted" hidden>当前范围暂无潜在风险。</p></section>
+        </section>
+
+        <section id="detail" class="stack" aria-labelledby="detail-heading" hidden>
+          <div class="row"><button id="back-origin" type="button"></button></div>
+          <h1 id="detail-heading" tabindex="-1">阻塞详情</h1>
+          <p id="read-status" class="notice" role="status"></p>
+          <div class="row"><button id="retry-read" type="button" hidden>重试读取</button></div>
+          <div id="detail-body" class="stack" hidden>
+            <div class="row between">
+              <div class="row"><span id="record-tone" class="chip"></span><span id="record-state" class="chip"></span></div>
+              <div id="write-actions" class="row"><button id="add-followup" type="button">登记跟进</button><button id="close-record" type="button" class="primary">标记已解决</button></div>
+              <span id="read-only" class="chip" hidden>只读</span>
+            </div>
+            <div class="columns">
+              <section class="panel stack impact-context" aria-labelledby="impact-heading">
+                <h2 id="impact-heading">影响与依据</h2><p id="impact" class="preserve"></p><p id="deliverable"></p>
+                <details id="source-box" class="source-box"><summary id="source-label"></summary><p id="source-excerpt"></p></details>
+              </section>
+              <aside class="panel stack responsibility-context" aria-labelledby="context-heading">
+                <h2 id="context-heading">责任与期限</h2>
+                <dl class="summary-list"><div><dt>项目</dt><dd id="record-project"></dd></div><div><dt>负责人</dt><dd id="record-owner"></dd></div><div><dt>预计处理日</dt><dd id="record-due"></dd></div><div><dt id="plan-label">处理方案</dt><dd id="record-plan"></dd></div></dl>
+              </aside>
+              <section class="panel stack timeline-context" aria-labelledby="timeline-heading"><h2 id="timeline-heading">处理记录</h2><ol id="timeline" class="timeline"></ol></section>
+            </div>
+          </div>
+        </section>
+
+        <section id="edit" class="stack" aria-labelledby="edit-heading" hidden>
+          <h1 id="edit-heading" tabindex="-1"></h1>
+          <form id="record-form" class="panel stack">
+            <fieldset id="new-fields" class="stack" aria-label="登记信息">
+              <div class="fields">
+                <label>记录类型<select id="kind" name="kind"><option value="risk">潜在风险</option><option value="issue">已发生问题</option></select></label>
+                <label>所属项目<select id="project" name="project" required><option value="">选择项目</option><option>社交大厅</option><option>冬日活动</option></select></label>
+              </div>
+              <label>标题<input name="title" maxlength="100" required></label>
+              <label><span id="impact-label">可能影响</span><textarea name="impact" maxlength="600" required></textarea></label>
+              <div class="fields">
+                <label id="likelihood-field">发生可能性<select name="likelihood"><option>低</option><option selected>中</option><option>高</option></select></label>
+                <label id="occurred-field" hidden>发生日期<input id="occurred" name="occurred" type="date"></label>
+                <label>严重程度<select name="severity"><option>低</option><option selected>中</option><option>高</option></select></label>
+                <label>负责人<select id="owner" name="owner" required><option value="">选择项目后指定</option></select></label>
+                <label>预计处理日<input name="due" type="date" required></label>
+              </div>
+              <label><span id="plan-field-label">应对方案</span><textarea name="plan" maxlength="600" required></textarea></label>
+              <label>来源<select id="source" name="source"><option value="">可选 · 选择已有任务或里程碑</option></select></label>
+              <div id="issue-fields" class="stack" hidden>
+                <label class="checks"><input id="blocks" name="blocks" type="checkbox">正在阻塞交付</label>
+                <label id="blocked-field" hidden>受影响交付<select id="blocked-deliverable" name="deliverable"><option value="">选择项目内交付</option></select></label>
+              </div>
+            </fieldset>
+            <fieldset id="update-fields" class="stack" aria-label="处理记录" hidden disabled>
+              <p id="action-subject" class="muted"></p>
+              <label><span id="update-label">跟进说明</span><textarea name="note" maxlength="700"></textarea></label>
+              <label id="revise-due">预计处理日 <small>可选 · 留空沿用当前日期</small><input name="newDue" type="date"></label>
+              <label id="evidence-field" hidden>验证依据 <small>例如复测记录、验收项或具体观察</small><input name="evidence" maxlength="200"></label>
+              <p id="close-context" class="panel" hidden></p>
+            </fieldset>
+            <p id="write-status" class="notice" role="status"></p>
+            <div id="conflict-controls" class="row" hidden><button id="refresh-record" type="button">读取最新记录并保留草稿</button></div>
+            <div class="form-actions"><button id="cancel-form" type="button">取消</button><button id="save-form" type="submit" class="primary">保存登记</button></div>
+          </form>
+        </section>
+      </div>
+    </main>
+  </div></div>
+
+  <script>
+    "use strict";
+    const byId = (id) => document.getElementById(id);
+    const show = (id, visible) => { byId(id).hidden = !visible; };
+    const text = (id, value) => { byId(id).textContent = value; };
+    const on = (id, event, handler) => byId(id).addEventListener(event, handler);
+    function notice(id, message, error = false) {
+      text(id, message);
+      byId(id).dataset.error = String(error);
+    }
+    function element(tag, content, className) {
+      const node = document.createElement(tag);
+      node.textContent = content;
+      if (className) node.className = className;
+      return node;
+    }
+
+    const projects = {
+      "社交大厅": { owners: ["江澈", "宋遥"], sources: ["任务 · 好友邀请联调", "里程碑 · 社交大厅联调"], deliverables: ["好友邀请联调验收"] },
+      "冬日活动": { owners: ["林禾"], sources: ["里程碑 · 渠道提审"], deliverables: ["首轮活动上线"] },
+    };
+    const records = [
+      { id: 1, kind: "issue", title: "联调环境证书过期", project: "社交大厅", owner: "江澈", due: "2026-12-04", occurred: "2026-12-02", severity: "高", status: "待处理", impact: "好友邀请链路无法完成联调验收。", plan: "更新证书并复跑邀请链路。", source: "任务 · 好友邀请联调", excerpt: "示例证据：12 月 2 日好友邀请回归停在 TLS 联调检查。", deliverable: "好友邀请联调验收", history: [{ title: "江澈 · 登记问题", note: "记录影响与处理期限。" }] },
+      { id: 2, kind: "risk", title: "渠道审核时间可能晚于提审窗口", project: "冬日活动", owner: "林禾", due: "2026-12-05", likelihood: "中", severity: "高", status: "待跟进", impact: "首轮活动上线可能延期。", plan: "确认审核排期并准备补提窗口。", source: "里程碑 · 渠道提审", excerpt: "示例证据：渠道正在确认审核排期。", deliverable: "", history: [{ title: "林禾 · 登记风险", note: "等待渠道确认审核排期。" }] },
+    ];
+    const readOnly = () => byId("scenario").value === "viewer";
+    const visibleRecords = () => byId("scenario").value === "empty" ? [] : records;
+    const closed = (record) => ["已解决", "已关闭"].includes(record.status);
+    const typeLabel = (record) => record.kind === "issue" ? "已发生问题" : "潜在风险";
+    const activeBlocker = (record) => Boolean(record.deliverable) && !closed(record);
+    let view = "dashboard";
+    let origin = "dashboard";
+    let activeRecord;
+    let editAction;
+    let reading = 0;
+    let saving = false;
+
+    const heading = { dashboard: "dashboard-heading", "register-list": "list-heading", detail: "detail-heading", edit: "edit-heading" };
+    function go(next, focus = true) {
+      view = next;
+      for (const id of Object.keys(heading)) show(id, id === next);
+      const tab = next === "dashboard" || (next === "detail" && origin === "dashboard") || (next === "edit" && editAction !== "new" && origin === "dashboard");
+      byId("nav-dashboard").setAttribute("aria-current", tab ? "page" : "false");
+      byId("nav-list").setAttribute("aria-current", tab ? "false" : "page");
+      if (focus) byId(heading[next]).focus();
+    }
+
+    function renderRows(id, rows, from) {
+      const list = byId(id);
+      list.replaceChildren();
+      for (const record of rows) {
+        const description = element("div", "");
+        description.append(element("h3", record.title));
+        description.append(element("p", `${record.project} · ${record.owner} · ${record.status}`, "muted"));
+        if (id === "blockers") description.append(element("p", `受影响交付：${record.deliverable} · 预计 ${record.due} 解决`));
+        if (id === "priority-risks") description.append(element("p", `高风险 · ${record.due} 前跟进`));
+        const label = id === "blockers" ? "查看阻塞详情" : id === "priority-risks" ? "查看风险详情" : "查看详情";
+        const button = element("button", label);
+        button.type = "button";
+        button.id = `${from}-open-${record.id}`;
+        button.setAttribute("aria-label", `${label}：${record.title}`);
+        button.addEventListener("click", () => openDetail(record, from));
+        const item = element("li", "");
+        item.append(description, button);
+        list.append(item);
+      }
+      if (id !== "priority-risks") show(`empty-${id}`, rows.length === 0);
+    }
+
+    function renderLists() {
+      const project = byId("filter-project").value;
+      const candidates = visibleRecords();
+      const filtered = candidates.filter((record) => !project || project === record.project);
+      const blockers = candidates.filter(activeBlocker);
+      text("blocker-count", `${blockers.length} 项交付阻塞`);
+      renderRows("blockers", blockers, "dashboard");
+      renderRows("priority-risks", candidates.filter((record) => record.kind === "risk" && record.severity === "高" && !closed(record)), "dashboard");
+      renderRows("issues", filtered.filter((record) => record.kind === "issue"), "register-list");
+      renderRows("risks", filtered.filter((record) => record.kind === "risk"), "register-list");
+      show("new-record", !readOnly());
+      show("viewer-label", readOnly());
+    }
+
+    function renderDetail(record) {
+      text("detail-heading", record.title);
+      text("record-tone", activeBlocker(record) ? "交付阻塞" : typeLabel(record));
+      byId("record-tone").dataset.tone = activeBlocker(record) ? "blocked" : record.kind;
+      text("record-state", record.status);
+      text("close-record", record.kind === "risk" ? "关闭风险" : "标记已解决");
+      text("impact", record.impact);
+      const facts = [record.deliverable && `受影响交付：${record.deliverable}`, record.occurred && `发生日期：${record.occurred}`, record.likelihood && `发生可能性：${record.likelihood}`, `严重程度：${record.severity}`];
+      text("deliverable", facts.filter(Boolean).join(" · "));
+      byId("source-box").open = false;
+      text("source-label", record.source ? `查看来源 · ${record.source}` : "查看来源");
+      text("source-excerpt", record.excerpt || "这条示例记录暂无来源。");
+      text("record-project", record.project);
+      text("record-owner", record.owner);
+      text("record-due", record.due);
+      text("plan-label", record.kind === "risk" ? "应对方案" : "处理方案");
+      text("record-plan", record.plan);
+      byId("timeline").replaceChildren(...record.history.map((entry) => {
+        const item = element("li", "");
+        item.append(element("strong", entry.title), element("p", entry.note));
+        return item;
+      }));
+      show("detail-body", true);
+      show("write-actions", !readOnly() && !closed(record));
+      show("read-only", readOnly());
+    }
+
+    function openDetail(record, from, message = "") {
+      activeRecord = record;
+      origin = from;
+      const request = ++reading;
+      text("back-origin", from === "dashboard" ? "返回驾驶舱" : "返回风险与问题");
+      text("detail-heading", from === "dashboard" && activeBlocker(record) ? "阻塞详情" : "记录详情");
+      show("detail-body", false);
+      show("retry-read", false);
+      notice("announcement", message);
+      notice("read-status", "正在读取最新记录…");
+      go("detail");
+      setTimeout(() => {
+        if (view !== "detail" || request !== reading) return;
+        const scenario = byId("scenario").value;
+        if (scenario === "unavailable" || scenario === "empty") {
+          notice("read-status", "此记录目前不可查看，请返回刷新列表。", true);
+          return;
+        }
+        if (scenario === "read-error") {
+          byId("scenario").value = "normal";
+          notice("read-status", "暂时无法读取记录，请重试。", true);
+          show("retry-read", true);
+          return;
+        }
+        notice("read-status", "");
+        renderDetail(record);
+      }, 250);
+    }
+
+    const form = byId("record-form");
+    const field = (name) => form.elements.namedItem(name);
+    function choices(id, placeholder, rows) {
+      byId(id).replaceChildren(new Option(placeholder, ""), ...rows.map((label) => new Option(label, label)));
+    }
+    function updateProject() {
+      const project = projects[byId("project").value];
+      choices("owner", "选择负责人", project?.owners ?? []);
+      choices("source", "可选 · 选择已有任务或里程碑", project?.sources ?? []);
+      choices("blocked-deliverable", "选择项目内交付", project?.deliverables ?? []);
+    }
+    function updateKind() {
+      const issue = byId("kind").value === "issue";
+      const blocks = issue && byId("blocks").checked;
+      show("likelihood-field", !issue);
+      show("occurred-field", issue);
+      show("issue-fields", issue);
+      show("blocked-field", blocks);
+      byId("occurred").required = issue;
+      byId("blocked-deliverable").required = blocks;
+      text("impact-label", issue ? "实际影响" : "可能影响");
+      text("plan-field-label", issue ? "处理方案" : "应对方案");
+    }
+
+    function openForm(action) {
+      if (readOnly()) return;
+      editAction = action;
+      form.reset();
+      const creating = action === "new";
+      const closing = action === "close";
+      const issue = activeRecord?.kind === "issue";
+      byId("new-fields").disabled = !creating;
+      byId("update-fields").disabled = creating;
+      show("new-fields", creating);
+      show("update-fields", !creating);
+      show("revise-due", !closing);
+      show("evidence-field", closing && issue);
+      show("close-context", closing);
+      field("note").required = !creating;
+      field("evidence").required = closing && Boolean(issue);
+      text("edit-heading", creating ? "登记风险或问题" : closing ? (issue ? "标记已解决" : "关闭风险") : "登记跟进");
+      text("update-label", closing ? (issue ? "解决说明" : "关闭依据") : "本次进展与下一步");
+      text("action-subject", creating ? "" : `${activeRecord.title} · 当前预计处理日 ${activeRecord.due}`);
+      const closeHint = activeRecord && activeBlocker(activeRecord) ? "解决后此记录退出驾驶舱的交付阻塞清单。" : "";
+      text("close-context", issue ? `${closeHint}问题及处理记录仍可回看。任务进度与交付验收在任务页面更新。` : "关闭后保留风险记录及处理历史。");
+      text("save-form", creating ? "保存登记" : closing ? (issue ? "确认解决" : "确认关闭") : "保存跟进");
+      if (creating) {
+        byId("project").value = byId("filter-project").value;
+        updateProject();
+        updateKind();
+      }
+      show("conflict-controls", false);
+      byId("save-form").disabled = false;
+      notice("write-status", "");
+      notice("announcement", "");
+      go("edit");
+    }
+
+    function saveRecord(values) {
+      if (editAction === "new") {
+        const issue = values.kind === "issue";
+        const record = {
+          id: records.length + 1, kind: values.kind, title: values.title, project: values.project,
+          owner: values.owner, due: values.due, severity: values.severity, impact: values.impact, plan: values.plan,
+          occurred: issue ? values.occurred : "", likelihood: issue ? "" : values.likelihood,
+          deliverable: issue && values.blocks ? values.deliverable : "", source: values.source,
+          excerpt: values.source ? "示例依据来自所选项目记录。" : "",
+          status: issue ? "待处理" : "待跟进", history: [{ title: "当前成员 · 登记", note: values.plan }],
+        };
+        records.unshift(record);
+        openDetail(record, "register-list", "已登记并保留处理记录。");
+        return;
+      }
+      const issue = activeRecord.kind === "issue";
+      const closing = editAction === "close";
+      const previousDue = activeRecord.due;
+      if (!closing && values.newDue) activeRecord.due = values.newDue;
+      activeRecord.status = closing ? (issue ? "已解决" : "已关闭") : (issue ? "处理中" : "跟进中");
+      const notes = [values.note, closing && issue && `验证依据：${values.evidence}`, activeRecord.due !== previousDue && `预计处理日：${previousDue} → ${activeRecord.due}`];
+      activeRecord.history.unshift({ title: `当前成员 · ${closing ? activeRecord.status : "登记跟进"}`, note: notes.filter(Boolean).join("\n") });
+      openDetail(activeRecord, origin, closing ? `${activeRecord.status}，处理记录已保留。` : "跟进已保存。");
+    }
+
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (saving || readOnly()) return;
+      const values = Object.fromEntries([...new FormData(form)].map(([key, value]) => [key, value.trim()]));
+      const required = editAction === "new" ? ["title", "impact", "plan"] : editAction === "close" && activeRecord.kind === "issue" ? ["note", "evidence"] : ["note"];
+      const missing = required.find((name) => !values[name]);
+      if (missing) {
+        notice("write-status", "请补齐必填内容。", true);
+        field(missing).focus();
+        return;
+      }
+      saving = true;
+      byId("save-form").disabled = true;
+      byId("cancel-form").disabled = true;
+      byId("scenario").disabled = true;
+      notice("write-status", "正在保存…");
+      setTimeout(() => {
+        const scenario = byId("scenario").value;
+        saving = false;
+        byId("cancel-form").disabled = false;
+        byId("scenario").disabled = false;
+        if (scenario === "conflict" && editAction !== "new") {
+          notice("write-status", "另一位成员已更新这条记录，草稿已保留。请读取最新记录后核对再提交。", true);
+          show("conflict-controls", true);
+          byId("refresh-record").focus();
+          return;
+        }
+        byId("save-form").disabled = false;
+        if (scenario === "write-error") {
+          byId("scenario").value = "normal";
+          notice("write-status", "暂时无法保存，表单内容已保留。可再次提交。", true);
+          byId("save-form").focus();
+          return;
+        }
+        saveRecord(values);
+      }, 320);
+    });
+
+    function showList(next) {
+      if (saving) return;
+      notice("announcement", "");
+      renderLists();
+      go(next);
+    }
+    on("nav-dashboard", "click", () => showList("dashboard"));
+    on("nav-list", "click", () => showList("register-list"));
+    on("preview-phone", "click", () => {
+      const phone = byId("preview-frame").classList.toggle("phone");
+      byId("preview-phone").setAttribute("aria-pressed", String(phone));
+    });
+    on("filter-project", "change", renderLists);
+    on("back-origin", "click", () => {
+      showList(origin);
+      byId(`${origin}-open-${activeRecord.id}`)?.focus();
+    });
+    on("retry-read", "click", () => openDetail(activeRecord, origin));
+    on("new-record", "click", () => openForm("new"));
+    on("add-followup", "click", () => openForm("followup"));
+    on("close-record", "click", () => openForm("close"));
+    on("project", "change", updateProject);
+    on("kind", "change", updateKind);
+    on("blocks", "change", updateKind);
+    on("cancel-form", "click", () => {
+      if (editAction === "new") showList("register-list");
+      else openDetail(activeRecord, origin);
+    });
+    on("refresh-record", "click", () => {
+      byId("scenario").value = "normal";
+      activeRecord.due = "2026-12-08";
+      activeRecord.history.unshift({ title: "示例同事 · 更新预计处理日", note: "预计处理日更新为 2026-12-08。" });
+      text("action-subject", `${activeRecord.title} · 最新预计处理日 ${activeRecord.due}`);
+      notice("write-status", "已读取最新期限并保留草稿，请核对后提交。");
+      show("conflict-controls", false);
+      byId("save-form").disabled = false;
+      field("note").focus();
+    });
+    on("scenario", "change", () => {
+      if (view === "dashboard" || view === "register-list") renderLists();
+      if (view === "detail") openDetail(activeRecord, origin);
+      if (view === "edit" && (readOnly() || ["empty", "unavailable"].includes(byId("scenario").value))) {
+        if (editAction === "new") showList("register-list");
+        else openDetail(activeRecord, origin);
+      }
+    });
+    renderLists();
+  </script>
+</body>
+</html>
