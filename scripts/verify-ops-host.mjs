@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createPublicKey, randomBytes } from "node:crypto";
 import { appendFile, chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { dockerHost } from "./ops-worker.mjs";
-import { operationsFiles, readJson, saveJson } from "./ops-state.mjs";
+import { hash, operationsFiles, readJson, saveJson } from "./ops-state.mjs";
 
 async function verifyIndependentMaintenance(checkout, saved, readAccounts) {
   const dir = join(checkout, ".local", "ops");
@@ -111,7 +111,9 @@ async function verifyIndependentMaintenance(checkout, saved, readAccounts) {
     }
     const interrupted = await request("/jobs", deployment, "rehearse-restore", { "Idempotency-Key": "interrupted-rehearsal-ci" }, backupId);
     assert.equal(interrupted.status, 202);
-    const { id, actor, action, queuedAt } = await readJson(files.appRequest);
+    const { jobId: id, action, updatedAt: queuedAt } = interrupted.body;
+    const publicKey = createPublicKey(await readFile(files.maintenanceKey));
+    const actor = `key-${hash(publicKey.export({ type: "spki", format: "der" })).slice(0, 32)}`;
     const rehearsalName = `deptflow-rehearsal-${saved.DEPLOY_CHECKOUT_ID.slice(0, 12)}-${id}`;
     const db = execFileSync("docker", ["ps", "-q", "--filter", "label=com.docker.compose.service=db",
       "--filter", `label=com.docker.compose.project=${saved.DEPLOY_PROJECT}`], { encoding: "utf8" }).trim();
