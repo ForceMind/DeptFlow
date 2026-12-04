@@ -1,11 +1,16 @@
 import { createHash, randomBytes } from "node:crypto";
+import { isIP } from "node:net";
 import bcrypt from "bcryptjs";
+import type { PoolClient } from "pg";
 import { pool, transaction } from "./db";
 import { HttpError } from "./http";
 
 export const SESSION_COOKIE = "deptflow_session";
 const SESSION_SECONDS = 12 * 60 * 60;
 const LOGIN_LIMIT = 10;
+const LOGIN_SOURCE_LIMIT = 50;
+const NO_LOGIN_SOURCE = "0".repeat(64);
+const ALL_LOGIN_ACCOUNTS = "0".repeat(64);
 let dummyHash: Promise<string> | undefined;
 export type AuthUser = { id: string; email: string; name: string };
 export type AuthOrganization = {
@@ -14,6 +19,7 @@ export type AuthOrganization = {
   role: "admin" | "member";
 };
 type SessionUser = AuthUser & { password_hash: string };
+type LoginReservation = { accountKey: string; sourceKey: string; windowId: string };
 
 export function tokenDigest(token: string): string {
   return createHash("sha256").update(token).digest("hex");
@@ -63,6 +69,45 @@ export function trustedProxyHttps(request: Request): boolean {
     return false;
   }
 }
+function loginSourceKey(request: Request, proxyHttps: boolean): string {
+  const header = process.env.DEPTFLOW_LOGIN_IP_HEADER;
+  if (!header || header === "none") return NO_LOGIN_SOURCE;
+  const address = (header === "cf-connecting-ip" || header === "x-deptflow-client-ip") && proxyHttps
+    ? request.headers.get(header)
+    : null;
+  const family = address && !address.includes("%") ? isIP(address) : 0;
+  if (!address || !family)
+    throw new HttpError(503, "登录入口未提供可信来源，请联系管理员。", "LOGIN_SOURCE_UNAVAILABLE");
+  if (family === 4) return tokenDigest(address);
+
+  // Match equivalent IPv6 spelling and IPv4-mapped IPv6 addresses.
+  const normalized = new URL(`http://[${address}]/`).hostname.slice(1, -1);
+  const mapped = /^::ffff:([0-9a-f]+):([0-9a-f]+)$/.exec(normalized);
+  if (!mapped) return tokenDigest(normalized);
+  const high = Number.parseInt(mapped[1]!, 16);
+  const low = Number.parseInt(mapped[2]!, 16);
+  return tokenDigest(`${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`);
+}
+async function reserveLoginAttempt(
+  db: Pick<PoolClient, "query">,
+  accountKey: string,
+  sourceKey: string,
+  limit: number,
+): Promise<LoginReservation> {
+  const result = await db.query<{ window_id: string }>(
+    `INSERT INTO auth_login_source_limits AS limits(account_key,source_key,attempts) VALUES ($1,$2,1)
+    ON CONFLICT(account_key,source_key) DO UPDATE SET
+      attempts=CASE WHEN limits.window_started_at <= now()-interval '10 minutes' THEN 1 ELSE limits.attempts+1 END,
+      window_id=CASE WHEN limits.window_started_at <= now()-interval '10 minutes' THEN EXCLUDED.window_id ELSE limits.window_id END,
+      window_started_at=CASE WHEN limits.window_started_at <= now()-interval '10 minutes' THEN now() ELSE limits.window_started_at END
+    WHERE limits.window_started_at <= now()-interval '10 minutes' OR limits.attempts < $3
+    RETURNING window_id`,
+    [accountKey, sourceKey, limit],
+  );
+  const window = result.rows[0];
+  if (!window) throw new HttpError(429, "登录尝试过多，请在十分钟后重试。");
+  return { accountKey, sourceKey, windowId: window.window_id };
+}
 export function cookieHeader(
   request: Request,
   token: string,
@@ -97,26 +142,26 @@ export async function login(
   email: string,
   password: string,
 ): Promise<{ user: AuthUser; token: string }> {
-  const https =
-    process.env.TRUST_HTTPS_PROXY === "true"
-      ? trustedProxyHttps(request)
-      : new URL(request.url).protocol === "https:";
+  const proxyHttps = trustedProxyHttps(request);
+  const https = process.env.TRUST_HTTPS_PROXY === "true"
+    ? proxyHttps
+    : new URL(request.url).protocol === "https:";
   if (!https && !insecureLoopbackAllowed(request))
     throw new HttpError(
       503,
       "登录需要 HTTPS；本地开发仅可显式启用 loopback HTTP。",
     );
   const normalized = email.trim().toLowerCase();
-  const reserved = await pool().query<{ attempts: number }>(
-    `INSERT INTO auth_login_limits(key,attempts) VALUES ($1,1)
-    ON CONFLICT(key) DO UPDATE SET
-      attempts=CASE WHEN auth_login_limits.window_started_at <= now()-interval '10 minutes' THEN 1 ELSE LEAST(auth_login_limits.attempts+1,11) END,
-      window_started_at=CASE WHEN auth_login_limits.window_started_at <= now()-interval '10 minutes' THEN now() ELSE auth_login_limits.window_started_at END
-    RETURNING attempts`,
-    [tokenDigest(normalized)],
-  );
-  if (reserved.rows[0]!.attempts > LOGIN_LIMIT)
-    throw new HttpError(429, "登录尝试过多，请在十分钟后重试。");
+  const accountKey = tokenDigest(normalized);
+  const sourceKey = loginSourceKey(request, proxyHttps);
+  const attempts = sourceKey === NO_LOGIN_SOURCE
+    ? [await reserveLoginAttempt(pool(), accountKey, sourceKey, LOGIN_LIMIT)]
+    : await transaction(async (client) => {
+      // All transactions reserve and settle the source before the account.
+      const source = await reserveLoginAttempt(client, ALL_LOGIN_ACCOUNTS, sourceKey, LOGIN_SOURCE_LIMIT);
+      const account = await reserveLoginAttempt(client, accountKey, sourceKey, LOGIN_LIMIT);
+      return [source, account];
+    });
   const result = await pool().query<SessionUser>(
     "SELECT id,email,name,password_hash FROM app_users WHERE email=$1",
     [normalized],
@@ -145,6 +190,14 @@ export async function login(
       `INSERT INTO auth_sessions(token_hash,user_id,expires_at) VALUES($1,$2,now()+interval '12 hours')`,
       [tokenDigest(token), stored.id],
     );
+    // Release only this request's reservation, never one from a newer window.
+    for (const attempt of attempts) {
+      await client.query(
+        `UPDATE auth_login_source_limits SET attempts=attempts-1
+         WHERE account_key=$1 AND source_key=$2 AND window_id=$3 AND attempts>0`,
+        [attempt.accountKey, attempt.sourceKey, attempt.windowId],
+      );
+    }
   });
   return {
     user: { id: stored.id, email: stored.email, name: stored.name },

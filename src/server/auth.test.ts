@@ -21,13 +21,24 @@ import {
 import { DELETE, GET, POST } from "../app/api/session/route";
 
 const token = "a".repeat(64);
+const windowId = "36492205-e734-400b-91d2-b5c60006cddd";
 const request = (origin = "https://deptflow.test", cookie = "") =>
   new Request(`${origin}/api/session`, {
     headers: { origin, ...(cookie ? { cookie } : {}) },
   });
+const proxyRequest = (headers: HeadersInit) => {
+  const proxyHeaders = new Headers(headers);
+  proxyHeaders.set("host", "deptflow.test");
+  proxyHeaders.set("origin", "https://deptflow.test");
+  proxyHeaders.set("x-forwarded-host", "deptflow.test");
+  proxyHeaders.set("x-forwarded-proto", "https");
+  return new Request("http://127.0.0.1:3000/api/session", { headers: proxyHeaders });
+};
 
 beforeEach(() => {
   vi.unstubAllEnvs();
+  vi.stubEnv("TRUST_HTTPS_PROXY", "false");
+  vi.stubEnv("DEPTFLOW_LOGIN_IP_HEADER", "none");
   db.query.mockReset();
   db.transactionQuery.mockReset();
   passwords.compare.mockReset();
@@ -126,25 +137,70 @@ describe("安全会话和显式开发 HTTP", () => {
 
 describe("登录拒绝、限速和密码重置竞态", () => {
   it("数据库原子预占超过限额后不再进行密码比较", async () => {
-    db.query.mockResolvedValue({ rows: [{ attempts: 11 }] });
+    db.query.mockResolvedValue({ rows: [] });
     await expect(
       login(request(), "USER@example.test", "test-password"),
     ).rejects.toMatchObject({ status: 429 });
     expect(passwords.compare).not.toHaveBeenCalled();
     expect(db.query.mock.calls[0]![1]).toEqual([
       tokenDigest("user@example.test"),
+      "0".repeat(64),
+      10,
+    ]);
+  });
+  it("默认忽略客户端来源头，启用后只接受已选代理提供的单个地址", async () => {
+    vi.stubEnv("APP_ORIGIN", "https://deptflow.test");
+    vi.stubEnv("TRUST_HTTPS_PROXY", "true");
+    db.query.mockResolvedValue({ rows: [] });
+    db.transactionQuery.mockResolvedValue({ rows: [] });
+    const headers = {
+      "x-forwarded-for": "192.0.2.11",
+      "x-deptflow-client-ip": "192.0.2.12",
+      "cf-connecting-ip": "192.0.2.13",
+    };
+    const attempt = (input: Request) => login(input, "user@example.test", "test-password");
+    await expect(attempt(proxyRequest(headers))).rejects.toMatchObject({ status: 429 });
+    expect(db.query.mock.calls[0]![1][1]).toBe("0".repeat(64));
+
+    vi.stubEnv("DEPTFLOW_LOGIN_IP_HEADER", "cf-connecting-ip");
+    await expect(attempt(proxyRequest(headers))).rejects.toMatchObject({ status: 429 });
+    expect(db.transactionQuery.mock.calls[0]![1]).toEqual(["0".repeat(64), tokenDigest("192.0.2.13"), 50]);
+    for (const supplied of ["", "garbage", "192.0.2.13, 192.0.2.14", "fe80::1%test"]) {
+      await expect(attempt(proxyRequest({ ...headers, "cf-connecting-ip": supplied })))
+        .rejects.toMatchObject({ status: 503, code: "LOGIN_SOURCE_UNAVAILABLE" });
+    }
+    await expect(attempt(proxyRequest({ "x-deptflow-client-ip": "192.0.2.12" })))
+      .rejects.toMatchObject({ status: 503, code: "LOGIN_SOURCE_UNAVAILABLE" });
+    vi.stubEnv("TRUST_HTTPS_PROXY", "false");
+    await expect(attempt(new Request("https://deptflow.test/api/session", { headers })))
+      .rejects.toMatchObject({ status: 503, code: "LOGIN_SOURCE_UNAVAILABLE" });
+    expect(db.query).toHaveBeenCalledTimes(1);
+    expect(db.transactionQuery).toHaveBeenCalledTimes(1);
+  });
+  it("相同 IP 的不同写法使用同一来源窗口", async () => {
+    vi.stubEnv("APP_ORIGIN", "https://deptflow.test");
+    vi.stubEnv("TRUST_HTTPS_PROXY", "true");
+    vi.stubEnv("DEPTFLOW_LOGIN_IP_HEADER", "x-deptflow-client-ip");
+    db.transactionQuery.mockResolvedValue({ rows: [] });
+    const addresses = ["2001:DB8:0:0:0:0:0:1", "2001:db8::1", "192.0.2.10", "::ffff:192.0.2.10"];
+    for (const address of addresses) {
+      await expect(login(proxyRequest({ "x-deptflow-client-ip": address }), "user@example.test", "test-password"))
+        .rejects.toMatchObject({ status: 429 });
+    }
+    expect(db.transactionQuery.mock.calls.map(([, params]) => params[1])).toEqual([
+      tokenDigest("2001:db8::1"), tokenDigest("2001:db8::1"), tokenDigest("192.0.2.10"), tokenDigest("192.0.2.10"),
     ]);
   });
   it("未知账号与密码错误具有相同错误且都执行 bcrypt 比较", async () => {
     db.query
-      .mockResolvedValueOnce({ rows: [{ attempts: 1 }] })
+      .mockResolvedValueOnce({ rows: [{ window_id: windowId }] })
       .mockResolvedValueOnce({ rows: [] });
     passwords.compare.mockResolvedValue(false);
     await expect(
       login(request(), "unknown@example.test", "test-password"),
     ).rejects.toMatchObject({ status: 401, message: "邮箱或密码不正确。" });
     db.query
-      .mockResolvedValueOnce({ rows: [{ attempts: 1 }] })
+      .mockResolvedValueOnce({ rows: [{ window_id: windowId }] })
       .mockResolvedValueOnce({
         rows: [
           {
@@ -162,7 +218,7 @@ describe("登录拒绝、限速和密码重置竞态", () => {
   });
   it("bcrypt 比较后若密码已经重置，不创建旧密码会话", async () => {
     db.query
-      .mockResolvedValueOnce({ rows: [{ attempts: 1 }] })
+      .mockResolvedValueOnce({ rows: [{ window_id: windowId }] })
       .mockResolvedValueOnce({
         rows: [
           {
@@ -184,7 +240,7 @@ describe("登录拒绝、限速和密码重置竞态", () => {
   });
   it("成功登录返回公开身份，只把安全随机令牌的摘要写入会话表", async () => {
     db.query
-      .mockResolvedValueOnce({ rows: [{ attempts: 1 }] })
+      .mockResolvedValueOnce({ rows: [{ window_id: windowId }] })
       .mockResolvedValueOnce({
         rows: [
           {
@@ -210,9 +266,33 @@ describe("登录拒绝、限速和密码重置竞态", () => {
       tokenDigest(result.token),
       "u",
     ]);
+    expect(db.transactionQuery.mock.calls[2]![1]).toEqual([
+      tokenDigest("user@example.test"), "0".repeat(64), windowId,
+    ]);
     expect(JSON.stringify(db.transactionQuery.mock.calls)).not.toContain(
       result.token,
     );
+  });
+  it("可信来源按固定顺序预留和释放各一次，释放匹配原窗口", async () => {
+    vi.stubEnv("APP_ORIGIN", "https://deptflow.test");
+    vi.stubEnv("TRUST_HTTPS_PROXY", "true");
+    vi.stubEnv("DEPTFLOW_LOGIN_IP_HEADER", "cf-connecting-ip");
+    const known = { id: "u", email: "user@example.test", name: "用户", password_hash: "hash" };
+    db.query.mockResolvedValueOnce({ rows: [known] });
+    db.transactionQuery
+      .mockResolvedValueOnce({ rows: [{ window_id: "source-window" }] })
+      .mockResolvedValueOnce({ rows: [{ window_id: "account-window" }] })
+      .mockResolvedValueOnce({ rows: [{ password_hash: known.password_hash }] })
+      .mockResolvedValue({ rows: [] });
+    passwords.compare.mockResolvedValue(true);
+    const source = ["0".repeat(64), tokenDigest("192.0.2.13")];
+    const account = [tokenDigest(known.email), source[1]];
+    await login(proxyRequest({ "cf-connecting-ip": "192.0.2.13" }), known.email, "test-password");
+    expect(db.transactionQuery.mock.calls.map(([, params]) => params).filter((params) => params.length === 3)).toEqual([
+      [...source, 50], [...account, 10], [...source, "source-window"], [...account, "account-window"],
+    ]);
+    expect(db.transactionQuery.mock.calls[4]![0]).toContain("SET attempts=attempts-1");
+    expect(db.transactionQuery.mock.calls[4]![0]).toContain("window_id=$3");
   });
   it("拒绝未配置的 HTTP，长口令不能利用 bcrypt 截断登录", async () => {
     await expect(
@@ -224,7 +304,7 @@ describe("登录拒绝、限速和密码重置竞态", () => {
     ).rejects.toMatchObject({ status: 503 });
     expect(db.query).not.toHaveBeenCalled();
     db.query
-      .mockResolvedValueOnce({ rows: [{ attempts: 1 }] })
+      .mockResolvedValueOnce({ rows: [{ window_id: windowId }] })
       .mockResolvedValueOnce({ rows: [{ id: "u", password_hash: "hash" }] });
     passwords.compare.mockResolvedValue(true);
     await expect(

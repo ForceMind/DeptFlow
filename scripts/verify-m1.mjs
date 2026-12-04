@@ -33,6 +33,8 @@ const env = {
   MIGRATION_DATABASE_URL: dbUrl.href,
   APP_ORIGIN: origin,
   SESSION_ALLOW_INSECURE_LOOPBACK: "true",
+  TRUST_HTTPS_PROXY: "false",
+  DEPTFLOW_LOGIN_IP_HEADER: "none",
   NEXT_TELEMETRY_DISABLED: "1",
   DEPTFLOW_OPENAI_API_KEY: "deptflow-ci-fixture",
   DEPTFLOW_OPENAI_MODEL: "gpt-4.1-mini",
@@ -137,6 +139,7 @@ async function object(who, method, path, data, status = 200) {
 }
 const a = actor("alpha@example.test"),
   b = actor("beta@example.test"),
+  loginLimited = actor("login-limited@example.test"),
   legacy = actor("legacy-editor@example.test"),
   viewer = actor("reader@example.test"),
   editor = actor("editor@example.test"),
@@ -180,6 +183,8 @@ try {
     ["--email", b.email, "--name", "负责人乙", "--organization", "验证组织乙"],
     b.password,
   ).organizationId;
+  account("member", ["--email", loginLimited.email, "--name", "登录窗口验证", "--organization", oa], loginLimited.password);
+  const limitedKey = createHash("sha256").update(loginLimited.email).digest("hex");
   const oldOrg = account(
     "bootstrap",
     ["--email", legacy.email, "--name", "存量负责人", "--organization", "升级验证组织"],
@@ -191,6 +196,7 @@ try {
   const fixture = new pg.Client({ connectionString: dbUrl.href });
   await fixture.connect();
   try {
+    await fixture.query("INSERT INTO auth_login_limits(key,attempts) VALUES($1,11)", [limitedKey]);
     await fixture.query("INSERT INTO org_members(organization_id,user_id,role) VALUES($1,$2,'admin')", [oa, oldOrg.userId]);
     await fixture.query(`INSERT INTO workspaces(id,organization_id,name,created_by,updated_by)
       VALUES($1,$2,'既有工作空间',$3,$3)`, [legacySpace, oldOrg.organizationId, oldOrg.userId]);
@@ -790,6 +796,83 @@ try {
   await request(a, "DELETE", "/api/session", undefined, [200, 204]);
   await request(a, "GET", "/api/session", undefined, 401);
   console.log("PASS 三级删除、列表回读和退出后旧会话撤销");
+
+  const loginWindows = new pg.Client({ connectionString: dbUrl.href });
+  await loginWindows.connect();
+  try {
+    const attempt = (password, status, headers, email = loginLimited.email) => request(null, "POST", "/api/session",
+      { email, password }, status, headers);
+    const defaultKey = "0".repeat(64);
+    await attempt(loginLimited.password, 429, { "CF-Connecting-IP": "192.0.2.20" });
+    await loginWindows.query(`UPDATE auth_login_source_limits SET window_started_at=now()-interval '11 minutes'
+      WHERE account_key=$1 AND source_key=$2`, [limitedKey, defaultKey]);
+    await attempt("deliberately-incorrect", 401);
+    for (let index = 0; index < 11; index++) await attempt(loginLimited.password, 200);
+    await Promise.all([
+      attempt("deliberately-incorrect", 401), attempt(loginLimited.password, 200),
+      attempt(loginLimited.password, 200), attempt("deliberately-incorrect", 401),
+    ]);
+    const defaults = await loginWindows.query(`SELECT attempts FROM auth_login_source_limits
+      WHERE account_key=$1 AND source_key=$2`, [limitedKey, defaultKey]);
+    assert.deepEqual(defaults.rows, [{ attempts: 3 }]);
+
+    await stop();
+    const proxyOrigin = `https://127.0.0.1:${port}`;
+    env.APP_ORIGIN = proxyOrigin;
+    env.TRUST_HTTPS_PROXY = "true";
+    env.DEPTFLOW_LOGIN_IP_HEADER = "cf-connecting-ip";
+    await start();
+    const proxy = { Origin: proxyOrigin, "X-Forwarded-Host": new URL(proxyOrigin).host, "X-Forwarded-Proto": "https" };
+    const firstIp = "192.0.2.10";
+    const firstKey = createHash("sha256").update(firstIp).digest("hex");
+    const first = { ...proxy, "CF-Connecting-IP": firstIp };
+    const second = { ...proxy, "CF-Connecting-IP": "192.0.2.20" };
+    const thirdIp = "192.0.2.30";
+    const third = { ...proxy, "CF-Connecting-IP": thirdIp };
+    const thirdKey = createHash("sha256").update(thirdIp).digest("hex");
+    await loginWindows.query("INSERT INTO auth_login_source_limits(account_key,source_key,attempts) VALUES($1,$2,8)", [limitedKey, firstKey]);
+    const initial = await Promise.all(Array.from({ length: 4 }, () =>
+      attempt("deliberately-incorrect", [401, 429], first)));
+    assert.deepEqual(initial.map(({ response }) => response.status).sort(), [401, 401, 429, 429]);
+
+    await attempt(loginLimited.password, 429, { ...first, "X-Forwarded-For": "192.0.2.20" });
+    const missing = await attempt(loginLimited.password, 503, { ...proxy, "X-Forwarded-For": "192.0.2.20" });
+    assert.equal(missing.body.code, "LOGIN_SOURCE_UNAVAILABLE");
+    await attempt(loginLimited.password, 503, { ...proxy, "CF-Connecting-IP": "192.0.2.10, 192.0.2.20" });
+    const allowed = await attempt(loginLimited.password, 200, second);
+    assert.match(allowed.response.headers.get("set-cookie"), /; Secure/i);
+    await attempt(loginLimited.password, 429, first);
+
+    await loginWindows.query("INSERT INTO auth_login_source_limits(account_key,source_key,attempts) VALUES($1,$2,47)", [defaultKey, thirdKey]);
+    for (const email of ["unrecognized-one@example.test", "unrecognized-two@example.test"]) {
+      const unknown = await attempt("deliberately-incorrect", 401, third, email);
+      assert.equal(unknown.body.error, "邮箱或密码不正确。");
+    }
+    await attempt(loginLimited.password, 200, third);
+    const aggregate = await Promise.all(["three", "four", "five"].map((suffix) =>
+      attempt("deliberately-incorrect", [401, 429], third, `unrecognized-${suffix}@example.test`)));
+    assert.deepEqual(aggregate.map(({ response }) => response.status).sort(), [401, 429, 429]);
+    await attempt(loginLimited.password, 429, third);
+    await attempt(loginLimited.password, 200, second);
+
+    const changed = randomBytes(20).toString("hex");
+    account("reset-password", ["--email", loginLimited.email], changed);
+    const cleared = await loginWindows.query("SELECT 1 FROM auth_login_source_limits WHERE account_key=$1", [limitedKey]);
+    const legacyCleared = await loginWindows.query("SELECT 1 FROM auth_login_limits WHERE key=$1", [limitedKey]);
+    assert.equal(cleared.rowCount, 0);
+    assert.equal(legacyCleared.rowCount, 0);
+    const remainingAggregate = await loginWindows.query(`SELECT source_key,attempts FROM auth_login_source_limits
+      WHERE account_key=$1 AND source_key IN ($2,$3)`, [defaultKey, firstKey, thirdKey]);
+    assert.deepEqual(Object.fromEntries(remainingAggregate.rows.map(({ source_key, attempts }) => [source_key, attempts])), {
+      [firstKey]: 2, [thirdKey]: 50,
+    });
+    await request({ cookie: allowed.response.headers.get("set-cookie").split(";")[0] }, "GET", "/api/session", undefined, 401, proxy);
+    await attempt(loginLimited.password, 401, first);
+    await attempt(changed, 200, first);
+  } finally {
+    await loginWindows.end();
+  }
+  console.log("PASS 登录窗口升级、连续成功、并发结算、可信来源隔离及聚合限速、密码重置恢复");
 } finally {
   await stop();
   try {

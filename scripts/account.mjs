@@ -13,7 +13,7 @@ const usage = `账号管理（只输出 ID，不输出口令）
 必需环境：DATABASE_URL。新账号与重置口令通过 ACCOUNT_PASSWORD 或安全终端输入。
 口令 12 字符以上、UTF-8 最多 72 字节。已有账号添加成员时不读取或修改口令及姓名。
 member 角色只加入组织；editor/viewer 必须明确指定同一组织内的工作空间。
-密码重置将撤销该账号全部会话。`;
+密码重置将撤销该账号全部会话并清除登录限流记录。`;
 
 const passwordPrompt = "请输入口令（不回显）：";
 const passwordRequirements = "口令至少 12 个字符，UTF-8 编码不超过 72 字节。";
@@ -192,9 +192,9 @@ async function main() {
         "UPDATE auth_sessions SET revoked_at=COALESCE(revoked_at,now()) WHERE user_id=$1",
         [userId],
       );
-      await client.query("DELETE FROM auth_login_limits WHERE key=$1", [
-        createHash("sha256").update(email).digest("hex"),
-      ]);
+      const key = createHash("sha256").update(email).digest("hex");
+      await client.query("DELETE FROM auth_login_limits WHERE key=$1", [key]);
+      await client.query("DELETE FROM auth_login_source_limits WHERE account_key=$1", [key]);
     } else {
       if (operation === "bootstrap") {
         if (userId)

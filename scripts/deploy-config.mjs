@@ -5,6 +5,14 @@ import { parseState, saveState, validPort } from "./deploy-state.mjs";
 const file = "/state/deploy.env";
 const ci = process.argv.includes("--ci-loopback");
 const releaseImage = process.env.DEPLOY_RELEASE_IMAGE;
+function loginIpHeader(saved, trustHttpsProxy) {
+  const header = process.env.DEPTFLOW_LOGIN_IP_HEADER || saved || "none";
+  if (!["none", "cf-connecting-ip", "x-deptflow-client-ip"].includes(header))
+    throw new Error("DEPTFLOW_LOGIN_IP_HEADER 须为 none、cf-connecting-ip 或 x-deptflow-client-ip。");
+  if (header !== "none" && trustHttpsProxy !== "true")
+    throw new Error("按来源限流需要可信 HTTPS 反向代理。");
+  return header;
+}
 const originValid = (value, port) => {
   const url = new URL(value);
   const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
@@ -47,6 +55,7 @@ try {
     saved.DEPLOY_CHECKOUT_ID ||= process.env.DEPLOY_CHECKOUT_ID;
     saved.DEPLOY_OWNED_RESOURCES ||= "false";
     saved.DEPTFLOW_AI_ENCRYPTION_KEY ||= randomBytes(32).toString("hex");
+    saved.DEPTFLOW_LOGIN_IP_HEADER = loginIpHeader(saved.DEPTFLOW_LOGIN_IP_HEADER, saved.TRUST_HTTPS_PROXY);
     if (!["true", "false"].includes(saved.DEPLOY_OWNED_RESOURCES)) throw new Error("部署资源归属标记无效。");
     if (!/^[0-9a-f]{64}$/.test(saved.DEPTFLOW_AI_ENCRYPTION_KEY)) throw new Error("已有 AI 加密密钥格式无效。");
     if (!/^[0-9a-f]{64}$/.test(saved.DEPLOY_CHECKOUT_ID)) throw new Error("缺少 checkout 标识。");
@@ -84,6 +93,7 @@ try {
       DEPTFLOW_AI_ENCRYPTION_KEY: randomBytes(32).toString("hex"),
       SESSION_ALLOW_INSECURE_LOOPBACK: ci ? "true" : "false",
       TRUST_HTTPS_PROXY: ci ? "false" : "true",
+      DEPTFLOW_LOGIN_IP_HEADER: loginIpHeader(undefined, ci ? "false" : "true"),
       POSTGRES_PASSWORD: randomBytes(32).toString("hex"),
       MIGRATION_PASSWORD: migrationPassword, APP_PASSWORD: appPassword,
       MIGRATION_DATABASE_URL: `postgresql://deptflow_migrate:${migrationPassword}@db:5432/deptflow`,

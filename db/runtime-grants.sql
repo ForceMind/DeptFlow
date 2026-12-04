@@ -5,7 +5,7 @@ GRANT UPDATE (id), INSERT (id, email, name, password_hash) ON app_users TO deptf
 GRANT UPDATE (user_id), INSERT (organization_id, user_id), DELETE ON org_members TO deptflow_app;
 GRANT UPDATE (user_id, role), INSERT, DELETE ON workspace_members TO deptflow_app;
 GRANT SELECT, INSERT, UPDATE ON workspaces, projects, tasks, milestones, weekly_plan_items,
-  auth_sessions, auth_login_limits TO deptflow_app;
+  auth_sessions, auth_login_limits, auth_login_source_limits TO deptflow_app;
 GRANT INSERT ON work_audit, member_audit TO deptflow_app;
 GRANT SELECT, INSERT ON plan_versions, task_deliveries, delivery_reviews TO deptflow_app;
 GRANT SELECT, INSERT ON report_revisions, report_reviews, report_summaries, report_summary_sources TO deptflow_app;

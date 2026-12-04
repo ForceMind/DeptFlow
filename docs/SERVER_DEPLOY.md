@@ -88,7 +88,7 @@ location / {
     proxy_set_header Host $http_host;
     proxy_set_header X-Forwarded-Host $http_host;
     proxy_set_header X-Forwarded-Proto https;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-DeptFlow-Client-IP $remote_addr;
     proxy_set_header Connection "";
     proxy_buffering off;
 }
@@ -97,6 +97,15 @@ location / {
 代理须覆盖客户端提供的转发头；带自定义 HTTPS 端口时，Host/Forwarded-Host 必须保留与 APP_ORIGIN 一致的端口（例如改用 `$http_host`，并由该 server 严格限制允许的 Host）。前端发送的 Origin 应保留，不能由代理改写成可信 Origin。HTTP 入口在代理层跳转到 HTTPS。生产部署保存 `TRUST_HTTPS_PROXY=true`；应用仅在固定 HTTPS APP_ORIGIN、Origin、Host、X-Forwarded-Host 一致，且 X-Forwarded-Proto 恰为 https 时接受 TLS 终止，并保留 Secure Cookie。不能通过启用 loopback HTTP 来绕过生产 HTTPS。CI 回环模式保存 `TRUST_HTTPS_PROXY=false`。
 
 容器健康检查不代表域名、证书、HTTPS 代理或外部登录验证通过。启动后经真实 HTTPS 入口检查：正确口令登录成功、Cookie 含 Secure/HttpOnly/SameSite=Strict、正常退出后旧会话失效、不可信 Origin 被拒绝。本文不声称完成服务器外部验收。
+
+### 登录限流来源
+
+0.7.3 起，成功登录只释放该请求占用的额度。默认 `DEPTFLOW_LOGIN_IP_HEADER=none`，应用按账号共享 10 分钟窗口，失败和仍在校验的尝试合计最多 10 次。可信代理模式下，每个账号与来源地址组合仍限 10 次，同一来源跨所有邮箱合计限 50 次。窗口满后返回 429，另一可信来源使用独立额度。
+
+- Cloudflare Tunnel 直连本机回环上游时，可选择 `cf-connecting-ip`。启用前确保应用只经受管 Tunnel 公开访问，且链路上只有可信组件能设置 `CF-Connecting-IP`。
+- Nginx 直接接受访客连接时，可选择 `x-deptflow-client-ip`，使用上面的 `proxy_set_header` 覆盖任何同名来头。Nginx 前还有一层代理时，先确认 `$remote_addr` 来自已经验证的可信转发链。应用只接受选定头中的单个 IP 地址。
+
+在运行 0.7.3 或更高版本的部署入口前显式设置 `DEPTFLOW_LOGIN_IP_HEADER`。例如，已部署为上述直连 Tunnel 时运行 `DEPTFLOW_LOGIN_IP_HEADER=cf-connecting-ip bash scripts/deploy.sh`。选择会写入 `.local/server/deploy.env` 并沿用。开启后，缺少有效来源头的登录请求会返回 503，部署后须经真实域名验证登录。需要恢复为按账号限流时，用 `DEPTFLOW_LOGIN_IP_HEADER=none` 重跑对应版本的部署入口。
 
 ## 维护与失败恢复
 
@@ -112,7 +121,7 @@ docker compose --env-file .local/server/deploy.env down
 
 首次 PostgreSQL 初始化被中断可能留下不完整卷；先检查数据库状态和日志，不能假定重跑会重新执行 initdb。生产卷须通过备份恢复或受控修复处理。只在明确是可丢弃的空库验收实例时，才可由维护人手动清理；脚本永不自动删卷。
 
-忘记管理员口令时，使用已有受控 CLI 的 `reset-password`，通过交互终端或安全环境变量输入新口令；该操作撤销已有会话。正常重跑部署不会进行口令重置。
+忘记管理员口令时，使用已有受控 CLI 的 `reset-password`，通过交互终端或安全环境变量输入新口令。该操作撤销已有会话并清除该账号的限流记录。可信来源跨邮箱的计数按原窗口到期。正常重跑部署不会进行口令重置。
 
 ## GitHub Actions 自含冒烟入口
 
