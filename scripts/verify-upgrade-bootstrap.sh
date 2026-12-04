@@ -30,7 +30,17 @@ curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 --max-time 30 \
   "https://cdn.jsdelivr.net/gh/ForceMind/DeptFlow@${GITHUB_SHA:0:7}/scripts/enable-upgrade-074.sh" -o "$bundle"
 cmp "$checkout/scripts/enable-upgrade-074.sh" "$bundle"
 before=$(sudo sha256sum "$target/.local/ops/policy/maintenance-key.pem" "$target/.local/ops/policy/diagnostics-key.pem" "$state")
-sudo env PATH=/usr/sbin:/usr/bin:/sbin:/bin bash "$bundle" "$target"
+untrusted_bin="$RUNNER_TEMP/nvm-fixture/versions/node/v24.19.0/bin"
+probe="$RUNNER_TEMP/deptflow-node-probe-ran"
+mkdir -p -- "$untrusted_bin"
+cat > "$untrusted_bin/node" <<'NODE_FIXTURE'
+#!/usr/bin/env bash
+printf 'executed\n' > "$DEPTFLOW_NODE_TRUST_PROBE"
+NODE_FIXTURE
+chmod 0755 -- "$untrusted_bin/node"
+sudo env PATH="$untrusted_bin:/usr/sbin:/usr/bin:/sbin:/bin" DEPTFLOW_NODE_TRUST_PROBE="$probe" bash "$bundle" "$target"
+[[ ! -e $probe ]]
+sudo test -x "$target/.local/ops/owner/node"
 signing_hash=$(sudo sha256sum "$target/.local/ops/owner/release-signing-key.pem")
 sudo env PATH=/usr/sbin:/usr/bin:/sbin:/bin bash "$bundle" "$target"
 [[ $(sudo sha256sum "$target/.local/ops/owner/release-signing-key.pem") == "$signing_hash" ]]

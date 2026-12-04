@@ -87,16 +87,33 @@ trap cleanup EXIT
 node_supported() {
   "$1" -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exitCode = major < 22 || (major === 22 && minor < 12) ? 1 : 0' >/dev/null 2>&1
 }
-node_path=$(command -v node || true)
+trusted_host_node() {
+  local path=$1 mode
+  [[ $path =~ ^/[a-zA-Z0-9_./-]+$ && -f $path && -x $path ]] || return 1
+  # The service runs as root, so verify the executable and its parent directories before running it.
+  while :; do
+    [[ ! -L $path && $(stat -c %u -- "$path") == 0 ]] || return 1
+    mode=$(stat -c %a -- "$path") || return 1
+    (( (8#$mode & 0022) == 0 )) || return 1
+    [[ $path != / ]] || break
+    path=$(dirname -- "$path")
+  done
+}
+node_candidate=$(command -v node || true)
+node_path=
+if [[ $node_candidate == /* ]]; then
+  node_path=$(readlink -f -- "$node_candidate" || true)
+fi
 private="$ops/owner"
 if [[ -e $private ]]; then trusted "$private"; fi
 bundled="$private/node"
 install_node=false
-if [[ -e $bundled ]]; then
+if [[ -e $bundled || -L $bundled ]]; then
   trusted "$bundled"
   node_supported "$bundled" || fail '已有 DeptFlow 私有 Node 不能在当前宿主机运行。'
   node_path=$bundled
-elif [[ ! $node_path =~ ^/[a-zA-Z0-9_./-]+$ ]] || ! node_supported "$node_path"; then
+elif ! trusted_host_node "$node_path" || ! node_supported "$node_path"; then
+  printf '%s\n' '宿主 Node 未通过归属或版本检查，改用已校验生产镜像中的 Node。'
   runtime_container=$(docker create --network none "$image_id")
   [[ $runtime_container =~ ^[a-f0-9]{64}$ ]]
   docker cp "$runtime_container:/usr/local/bin/node" "$temp/node"
@@ -105,8 +122,6 @@ elif [[ ! $node_path =~ ^/[a-zA-Z0-9_./-]+$ ]] || ! node_supported "$node_path";
   node_supported "$temp/node" || fail '镜像内 Node 与宿主机不兼容，宿主需 Node.js 22.12 或更高版本。'
   node_path=$bundled
   install_node=true
-else
-  trusted "$(readlink -f -- "$node_path")"
 fi
 
 signer="$private/release-signing-key.pem"
