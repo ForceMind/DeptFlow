@@ -4,7 +4,7 @@
 
 ## 在线一键安装与更新
 
-在已满足下述前置条件的 Linux 服务器执行。下例固定部署已验收的 0.6.0：
+在已满足下述前置条件的 Linux 服务器执行。当前安装器默认固定部署 0.7.0。
 
 ```bash
 bash <(curl -fsSL https://cdn.jsdelivr.net/gh/ForceMind/DeptFlow@dev/install-online.sh)
