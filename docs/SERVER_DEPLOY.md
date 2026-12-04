@@ -7,7 +7,7 @@
 在已满足下述前置条件的 Linux 服务器执行。当前安装器默认固定部署 0.7.0。
 
 ```bash
-bash <(curl -fsSL https://cdn.jsdelivr.net/gh/ForceMind/DeptFlow@dev/install-online.sh)
+bash <(curl -fsSL https://cdn.jsdelivr.net/gh/ForceMind/DeptFlow@ab28fc8/install-online.sh)
 ```
 
 脚本显示安装目录与目标提交。使用默认值或指定完整提交 SHA 时，GitHub 获取失败会依次尝试 GHFast、`gh-proxy.com` 和 `githubproxy.cc`。这些镜像用于获取 Compose 和部署脚本。应用镜像从官方 `ghcr.io/forcemind/deptflow` 按 SHA-256 摘要拉取，镜像的 OCI 源码提交须与本地 checkout 一致。
@@ -19,15 +19,15 @@ bash <(curl -fsSL https://cdn.jsdelivr.net/gh/ForceMind/DeptFlow@dev/install-onl
 可指定安装位置（父目录须已存在）并选择其他已发布的源码提交及其对应摘要：
 
 ```bash
-bash <(curl -fsSL https://cdn.jsdelivr.net/gh/ForceMind/DeptFlow@dev/install-online.sh) --directory "$HOME/deptflow" --revision 完整40位提交SHA --image ghcr.io/forcemind/deptflow@sha256:已发布镜像摘要
+bash <(curl -fsSL https://cdn.jsdelivr.net/gh/ForceMind/DeptFlow@ab28fc8/install-online.sh) --directory "$HOME/deptflow" --revision 完整40位提交SHA --image ghcr.io/forcemind/deptflow@sha256:已发布镜像摘要
 ```
 
-固定版本必须属于该仓库 `dev` 历史。目标早于本地 HEAD 时停止。要固定安装器本身，可将下载 URL 的 `@dev` 换成已审阅的安装器提交。
+固定版本必须属于该仓库 `dev` 历史。目标早于本地 HEAD 时停止。下载地址中的 `ab28fc8` 固定安装器本身，部署源码和镜像摘要由脚本分别锁定。
 
 需先审阅或校验安装器时，可先下载而不执行，再核对可信来源给出的 SHA256：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/ForceMind/DeptFlow/dev/install-online.sh -o install-online.sh
+curl -fsSL https://raw.githubusercontent.com/ForceMind/DeptFlow/ab28fc81402db277d38881178f7db77430df23d4/install-online.sh -o install-online.sh
 sha256sum install-online.sh
 # 审阅脚本并核对摘要后：
 bash install-online.sh

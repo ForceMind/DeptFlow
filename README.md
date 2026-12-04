@@ -9,7 +9,7 @@
 在 Linux 服务器上准备 Git、curl、Docker Compose v2 和已有的 HTTPS 入口。安装器拉取经 Actions 验收的固定 GHCR 镜像摘要。GitHub 无法获取部署文件时，安装器会切换源码镜像。首次安装自动选空闲回环端口，适合同机 Cloudflare Tunnel。重复运行沿用端口、配置和数据。
 
 ```bash
-bash <(curl -fsSL https://cdn.jsdelivr.net/gh/ForceMind/DeptFlow@dev/install-online.sh)
+bash <(curl -fsSL https://cdn.jsdelivr.net/gh/ForceMind/DeptFlow@ab28fc8/install-online.sh)
 ```
 
 部署、反代和升级步骤见[服务器部署说明](docs/SERVER_DEPLOY.md)。独立管理入口见[远程维护手册](docs/REMOTE_MAINTENANCE.md)。本仓库在 GitHub Actions 中运行构建、数据库集成、浏览器、恢复及容器部署验收。
