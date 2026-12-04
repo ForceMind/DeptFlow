@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DeptFlow · M3 风险与阻塞效果稿</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --canvas: #f3f6ff;
+      --surface: #fff;
+      --ink: #202c4c;
+      --muted: #53617f;
+      --line: #d8e0f1;
+      --nav: #23335e;
+      --blue: #315bcd;
+      --blue-soft: #e8eeff;
+      --violet: #6950ba;
+      --violet-soft: #f0eaff;
+      --amber: #835415;
+      --amber-soft: #fff3db;
+      --coral: #9d433c;
+      --coral-soft: #ffefed;
+      font: 15px/1.55 "Segoe UI", "Microsoft YaHei UI", sans-serif;
+      color: var(--ink);
+      background: #e8edf9;
+    }
+    * { box-sizing: border-box; }
+    body, h1, h2, h3, p, dl, dd { margin: 0; }
+    a { color: var(--blue); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+    a:focus-visible { outline: 3px solid var(--blue); outline-offset: 4px; }
+    .review, .workspace { max-width: 1392px; margin-inline: auto; }
+    .review { padding: 24px 4px 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .review-links, .toolbar, .actions, .brand, .crumbs { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .review-links a, .action, .scope { min-height: 44px; display: inline-flex; align-items: center; }
+    .review-links a, .action { font-weight: 650; }
+    .muted { color: var(--muted); }
+    .workspace { display: grid; grid-template-columns: 216px minmax(0, 1fr); overflow: hidden; border: 1px solid var(--line); border-radius: 8px; background: var(--canvas); }
+    .workspace + .workspace { margin-top: 28px; }
+    .sidebar { display: flex; flex-direction: column; padding: 23px 16px 20px; color: #eef3ff; background: var(--nav); }
+    .brand { font-weight: 700; font-size: 19px; }
+    .mark { display: grid; place-items: center; background: linear-gradient(145deg, #5276ef, #8e6be3); width: 36px; height: 36px; border-radius: 8px; color: white; }
+    .org { margin: 22px 0 18px; padding: 10px 12px; border: 1px solid #64739a; border-radius: 6px; font-size: 14px; }
+    .nav-list, .items { list-style: none; margin: 0; padding: 0; }
+    .nav-list { display: grid; gap: 4px; }
+    .nav-list li { padding: 9px 12px; border-radius: 5px; min-height: 42px; }
+    .nav-list [aria-current="page"] { background: #3c518b; color: white; box-shadow: inset 3px 0 #a7baff; font-weight: 650; }
+    .sidebar-foot { margin-top: auto; padding: 20px 12px 0; font-size: 13px; color: #d0dbf4; }
+    .topbar { background: var(--surface); min-height: 60px; display: flex; align-items: center; padding: 9px 32px; justify-content: space-between; border-bottom: 1px solid var(--line); }
+    .mobile-brand { display: none; }
+    .screen { padding: 24px 32px 32px; }
+    .heading { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; }
+    h1 { font-size: 34px; line-height: 1.23; margin-bottom: 7px; }
+    h2 { font-size: 19px; line-height: 1.35; }
+    h3 { font-size: 16px; line-height: 1.45; }
+    .scope, .visual-button { border: 1px solid var(--line); border-radius: 5px; background: white; padding: 9px 13px; }
+    .visual-button { display: inline-flex; align-items: center; min-height: 44px; color: white; background: var(--blue); border-color: var(--blue); font-weight: 650; }
+    .chip { display: inline-flex; width: fit-content; align-items: center; border-radius: 5px; padding: 3px 8px; font-size: 13px; line-height: 1.5; white-space: nowrap; }
+    .sample, .project { background: var(--violet-soft); color: var(--violet); }
+    .blocked { background: var(--coral-soft); color: var(--coral); }
+    .watch { background: var(--amber-soft); color: var(--amber); }
+    .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 7px; }
+    .metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 20px; }
+    .metrics > div { padding: 13px 16px; }
+    .metrics dt { color: var(--muted); font-size: 13px; }
+    .metrics dd { margin-top: 3px; font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px 14px; flex-wrap: wrap; padding: 12px 18px; min-height: 65px; }
+    .section-head p { margin-top: 4px; font-size: 14px; }
+    .items > li { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(94px, auto); align-items: start; gap: 12px 18px; padding: 15px 18px; border-top: 1px solid var(--line); }
+    .items > li:target { background: var(--blue-soft); box-shadow: inset 3px 0 var(--blue); }
+    .item-main { display: grid; justify-items: start; gap: 5px; }
+    .item-detail { display: grid; gap: 5px; font-size: 14px; }
+    .fact { font-weight: 650; }
+    .source { color: var(--muted); font-size: 13px; }
+    .stack { display: grid; gap: 16px; }
+    .progress { margin-top: 20px; }
+    .progress-row { display: grid; grid-template-columns: 1.2fr repeat(3, 1fr); gap: 10px 16px; padding: 13px 18px; border-top: 1px solid var(--line); }
+    .progress-row strong { font-weight: 650; }
+    .review-end { max-width: 1392px; margin: 16px auto 28px; }
+    @media (min-width: 1440px) { body { padding-inline: 24px; } }
+    @media (max-width: 1439px) { body { padding-inline: 16px; } }
+    @media (max-width: 1020px) {
+      .workspace { grid-template-columns: 175px minmax(0, 1fr); }
+      .screen { padding-inline: 20px; }
+      .topbar { padding-inline: 20px; }
+      .items > li { grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); }
+      .items .actions { grid-column: 1 / -1; }
+    }
+    @media (max-width: 760px) {
+      body { padding-inline: 8px; }
+      .review { padding-top: 12px; }
+      .workspace { display: block; }
+      .sidebar { display: none; }
+      .mobile-brand { display: inline; font-weight: 700; }
+      .topbar { min-height: 52px; padding-inline: 12px; }
+      .screen { padding: 16px 12px 20px; }
+      h1 { font-size: 28px; }
+      .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+      .metrics > div { padding: 10px 12px; }
+      .items > li, .progress-row { grid-template-columns: minmax(0, 1fr); gap: 7px; padding: 12px; }
+      .section-head { min-height: 58px; padding: 10px 12px; }
+      .crumbs { gap: 8px; }
+      .actions .action { min-height: 44px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="review" id="review">
+    <div><strong>M3 视觉评审</strong> <span class="muted">· 静态效果稿，使用示例数据</span></div>
+    <nav class="review-links" aria-label="效果稿页面">
+      <a href="#dashboard">驾驶舱</a>
+      <a href="#risk-center">风险与问题</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="workspace" id="dashboard" aria-labelledby="dashboard-title">
+      <aside class="sidebar" aria-label="示意侧栏">
+        <div class="brand"><span class="mark" aria-hidden="true">D</span>DeptFlow</div>
+        <p class="org">游戏研发部</p>
+        <ul class="nav-list">
+          <li aria-current="page">管理驾驶舱</li><li>项目与任务</li><li>周计划</li>
+          <li>周报中心</li><li>风险与问题</li><li>成员管理</li>
+        </ul>
+        <p class="sidebar-foot">部门工作台</p>
+      </aside>
+      <div>
+        <div class="topbar">
+          <p class="crumbs"><span class="mobile-brand">DeptFlow</span> 游戏研发部</p>
+          <span class="chip sample">示例数据</span>
+        </div>
+        <div class="screen">
+          <header class="heading">
+            <div><h1 id="dashboard-title">管理驾驶舱</h1><p class="muted">本周 11 月 30 日 – 12 月 6 日 · 上海时间</p></div>
+          </header>
+          <dl class="metrics" aria-label="本周数据">
+            <div class="panel"><dt>项目</dt><dd>3</dd></div>
+            <div class="panel"><dt>任务完成</dt><dd>14 / 22</dd></div>
+            <div class="panel"><dt>本周计划完成</dt><dd>7 / 10</dd></div>
+            <div class="panel"><dt>逾期里程碑</dt><dd>1</dd></div>
+          </dl>
+          <section class="panel" aria-labelledby="intervention-title">
+            <header class="section-head">
+              <div><h2 id="intervention-title">需要介入</h2><p class="muted">1 项交付阻塞 · 1 项高风险待跟进</p></div>
+              <a class="action" href="#risk-center">查看风险与问题</a>
+            </header>
+            <ul class="items">
+              <li>
+                <div class="item-main">
+                  <span class="chip blocked">交付阻塞</span><h3>联调环境证书过期</h3>
+                  <p class="muted">社交大厅 · 受影响交付：好友邀请联调验收</p>
+                </div>
+                <div class="item-detail"><p class="fact">江澈 · 预计 12 月 4 日解决</p><p>更新证书并复跑邀请链路。</p><p class="source">依据：任务 · 好友邀请联调</p></div>
+                <div class="actions"><a class="action" href="#integration-issue">查看问题</a></div>
+              </li>
+              <li>
+                <div class="item-main">
+                  <span class="chip watch">高风险</span><h3>渠道审核时间可能晚于提审窗口</h3>
+                  <p class="muted">冬日活动 · 可能影响：首轮活动上线</p>
+                </div>
+                <div class="item-detail"><p class="fact">林禾 · 12 月 5 日前跟进</p><p>确认审核排期并准备补提窗口。</p><p class="source">依据：里程碑 · 渠道提审</p></div>
+                <div class="actions"><a class="action" href="#channel-risk">查看风险</a></div>
+              </li>
+            </ul>
+          </section>
+          <section class="panel progress" aria-labelledby="progress-title">
+            <header class="section-head"><h2 id="progress-title">工作空间进度</h2></header>
+            <div class="progress-row"><strong>客户端研发</strong><span>2 个项目</span><span>11 / 16 项任务完成</span><span>1 项里程碑逾期</span></div>
+            <div class="progress-row"><strong>平台研发</strong><span>1 个项目</span><span>3 / 6 项任务完成</span><span>0 项里程碑逾期</span></div>
+          </section>
+        </div>
+      </div>
+    </section>
+
+    <section class="workspace" id="risk-center" aria-labelledby="risk-title">
+      <aside class="sidebar" aria-label="示意侧栏">
+        <div class="brand"><span class="mark" aria-hidden="true">D</span>DeptFlow</div>
+        <p class="org">游戏研发部</p>
+        <ul class="nav-list">
+          <li>管理驾驶舱</li><li>项目与任务</li><li>周计划</li>
+          <li>周报中心</li><li aria-current="page">风险与问题</li><li>成员管理</li>
+        </ul>
+        <p class="sidebar-foot">部门工作台</p>
+      </aside>
+      <div>
+        <div class="topbar">
+          <p class="crumbs"><span class="mobile-brand">DeptFlow</span> 游戏研发部</p>
+          <span class="chip sample">示例数据</span>
+        </div>
+        <div class="screen">
+          <header class="heading">
+            <div><h1 id="risk-title">风险与问题</h1><p class="muted">按项目跟进影响、责任人和处理期限。</p></div>
+            <div class="toolbar"><span class="scope">全部可见项目</span><span class="visual-button">登记风险或问题</span></div>
+          </header>
+          <div class="stack">
+            <section class="panel" aria-labelledby="issues-title">
+              <header class="section-head"><div><h2 id="issues-title">已发生问题</h2><p class="muted">1 项阻塞交付</p></div></header>
+              <ul class="items">
+                <li id="integration-issue">
+                  <div class="item-main">
+                    <span class="chip blocked">交付阻塞</span><h3>联调环境证书过期</h3>
+                    <p>好友邀请链路无法完成联调验收。项目：社交大厅。</p>
+                  </div>
+                  <div class="item-detail">
+                    <p class="fact">江澈 · 预计 12 月 4 日解决</p><p>处理方案：更新证书并复跑邀请链路。</p><p class="source">依据：任务 · 好友邀请联调</p>
+                  </div>
+                  <div class="actions"><span class="chip project">处理中</span></div>
+                </li>
+                <li>
+                  <div class="item-main"><h3>测试服重放日志缺少用户分组字段</h3><p>需要补采字段以完成回归统计。项目：社交大厅。</p></div>
+                  <div class="item-detail"><p class="fact">宋遥 · 预计 12 月 7 日解决</p><p>处理方案：补采字段并对照两条测试日志。</p><p class="source">依据：任务 · 邀请数据回归</p></div>
+                  <div class="actions"><span class="chip project">处理中</span></div>
+                </li>
+              </ul>
+            </section>
+            <section class="panel" aria-labelledby="risks-title">
+              <header class="section-head"><div><h2 id="risks-title">潜在风险</h2><p class="muted">1 项高风险待跟进</p></div></header>
+              <ul class="items">
+                <li id="channel-risk">
+                  <div class="item-main">
+                    <span class="chip watch">高风险</span><h3>渠道审核时间可能晚于提审窗口</h3>
+                    <p>首轮活动上线可能延期。项目：冬日活动。</p>
+                  </div>
+                  <div class="item-detail"><p class="fact">林禾 · 12 月 5 日前跟进</p><p>应对方案：确认审核排期并准备补提窗口。</p><p class="source">依据：里程碑 · 渠道提审</p></div>
+                  <div class="actions"><span class="chip watch">待跟进</span></div>
+                </li>
+              </ul>
+            </section>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer class="review-end"><a href="#review">返回效果稿目录</a></footer>
+</body>
+</html>
