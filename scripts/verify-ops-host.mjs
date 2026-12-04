@@ -7,7 +7,6 @@ import { createServer } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { dockerHost, runWorker } from "./ops-worker.mjs";
-import { startMaintenanceServer } from "./ops-bearer-server.mjs";
 
 async function verifyIndependentMaintenance(checkout, saved, readAccounts) {
   const dir = join(checkout, ".local", "ops");
@@ -15,6 +14,11 @@ async function verifyIndependentMaintenance(checkout, saved, readAccounts) {
   const originalState = await readFile(stateFile);
   const originalAccounts = readAccounts();
   await mkdir(join(dir, "public", "jobs"), { recursive: true });
+  for (const path of ["policy", "public", "public/jobs", "progress", "app-inbox"]) {
+    const directory = join(dir, path);
+    execFileSync("sudo", ["chgrp", "1000", directory], { stdio: "pipe" });
+    await chmod(directory, path === "app-inbox" ? 0o2770 : 0o2750);
+  }
   const host = dockerHost(checkout);
   const worker = () => runWorker(dir, host);
   const key = (...args) => execFileSync("bash", ["scripts/maintenance-key.sh", ...args], { cwd: checkout, encoding: "utf8", stdio: "pipe" }).trim();
@@ -23,7 +27,12 @@ async function verifyIndependentMaintenance(checkout, saved, readAccounts) {
   const { port } = socket.address();
   await new Promise((accept, reject) => socket.close((error) => error ? reject(error) : accept()));
   const hostname = "maintenance-ci.example.test";
-  const listener = await startMaintenanceServer(dir, { origin: `https://${hostname}`, port, instanceId: saved.DEPLOY_CHECKOUT_ID });
+  const maintenanceProject = `deptflow-maintenance-ci-${saved.DEPLOY_CHECKOUT_ID.slice(0, 12)}`;
+  const composeEnv = { ...process.env, APP_ORIGIN: `https://${hostname}`, MAINTENANCE_PORT: String(port),
+    DEPLOY_OPS_DIR: dir, DEPLOY_MAINTENANCE_PROJECT: maintenanceProject, DEPTFLOW_OPS_INSTANCE_ID: saved.DEPLOY_CHECKOUT_ID,
+    DEPLOY_MAINTENANCE_IMAGE: saved.DEPLOY_RELEASE_IMAGE || saved.DEPLOY_IMAGE };
+  const compose = (...args) => execFileSync("docker", ["compose", "-f", "deploy/maintenance.compose.yaml", ...args],
+    { cwd: checkout, env: composeEnv, encoding: "utf8", timeout: 45_000, stdio: "pipe" }).trim();
   const request = (path, token, action, idempotencyKey = action + "-isolated-test") =>
     new Promise((resolve, reject) => {
       const headers = { Host: hostname, "X-Forwarded-Host": hostname, "X-Forwarded-Proto": "https", "Content-Type": "application/json",
@@ -41,6 +50,11 @@ async function verifyIndependentMaintenance(checkout, saved, readAccounts) {
     });
   let backup;
   try {
+    compose("up", "-d", "--no-build", "--wait", "--wait-timeout", "25");
+    const listener = compose("ps", "-q", "maintenance");
+    assert.match(listener, /^[a-f0-9]{64}$/);
+    const network = execFileSync("docker", ["inspect", "--format", "{{.HostConfig.NetworkMode}}", listener], { encoding: "utf8" }).trim();
+    assert.equal(network, "host");
     assert.equal((await request("/status")).status, 404);
     const deployment = key("generate");
     const diagnostics = key("generate", "diagnostics");
@@ -75,7 +89,7 @@ async function verifyIndependentMaintenance(checkout, saved, readAccounts) {
     assert.equal(upstream.status, 200);
     console.log("PASS 独立回环维护入口在应用和数据库停机时仍可鉴权、读状态、启动恢复、重启及创建备份");
   } finally {
-    await new Promise((accept) => listener.close(accept));
+    compose("down", "--timeout", "5");
     key("revoke", "diagnostics");
     key("revoke");
     if (backup) await rm(backup, { recursive: true, force: true });
