@@ -141,8 +141,9 @@ node "$target/scripts/deploy-smoke.mjs" "${smoke_flags[@]}"
 if [[ $mode == public ]]; then
   # Exercise the path used by existing public image installs. This uses a separate
   # checkout and database from the interrupted fresh-install fixture above.
-  previous_revision=4cf8b3135f47998144b95f05cfab75cb62a0ce5f
-  previous_image=ghcr.io/forcemind/deptflow@sha256:e3d8b2c195cce2ceb731f041ca59c00d9fff1e437cd75abfb9b483f300fe7fc2
+  previous_version=0.7.0
+  previous_revision=aa4a433a6a6be4f82f7f6f4450d820f298dd7f32
+  previous_image=ghcr.io/forcemind/deptflow@sha256:faa71278e1dcc97485709e5601db1bbe7817b10b137e1aa8d6f573b2893c80b0
   next_revision=$(sed -n 's/^readonly default_revision=//p' "$RELEASE_ENTRY")
   next_version=$(cd "$checkout" && node -p "require('./package.json').version")
   target="$RUNNER_TEMP/deptflow-public-upgrade"
@@ -151,7 +152,7 @@ if [[ $mode == public ]]; then
   export APP_ORIGIN=https://deptflow-upgrade.example.test
   bash <(cat "$RELEASE_ENTRY") --directory "$target" --revision "$previous_revision" --image "$previous_image"
   node "$target/scripts/deploy-smoke.mjs" --https-proxy
-  [[ $("${compose[@]}" exec -T app node -p "require('./package.json').version") == 0.6.0 ]]
+  [[ $("${compose[@]}" exec -T app node -p "require('./package.json').version") == "$previous_version" ]]
   old_app=$("${compose[@]}" ps -q app)
   [[ $(docker inspect -f '{{.Config.Image}}' "$old_app") == "$previous_image" ]]
   old_db=$("${compose[@]}" ps -q db)
@@ -168,7 +169,7 @@ WITH space AS (
   FROM org_members WHERE role='admin' RETURNING id,organization_id,created_by
 )
 INSERT INTO report_revisions (id,organization_id,workspace_id,week_start,author_id,author_name,version,body)
-SELECT 'd6b06fa6-7de3-4b6d-8053-60c4c0efb4fb',organization_id,id,'2026-11-30',created_by,'验收成员',1,'从 0.6.0 保留的合成周报原文' FROM space;
+SELECT 'd6b06fa6-7de3-4b6d-8053-60c4c0efb4fb',organization_id,id,'2026-11-30',created_by,'验收成员',1,'旧版升级验收合成周报原文' FROM space;
 SQL
   business_snapshot() {
     docker exec "$1" psql -XAt -v ON_ERROR_STOP=1 -U deptflow_admin -d deptflow -c \
@@ -177,7 +178,7 @@ SQL
   }
   old_data=$(database_identity "$old_db")
   old_business=$(business_snapshot "$old_db")
-  [[ $old_business == *'从 0.6.0 保留的合成周报原文'* ]]
+  [[ $old_business == *'旧版升级验收合成周报原文'* ]]
 
   (cd "$target" && env -u ACCOUNT_PASSWORD bash <(cat "$RELEASE_ENTRY"))
   updated_app=$("${compose[@]}" ps -q app)
@@ -198,7 +199,7 @@ SQL
   curl -fsS http://127.0.0.1:3000/ | grep -Fxq neighbor-online
   node "$target/scripts/deploy-smoke.mjs" --https-proxy
   "${compose[@]}" exec -T app node scripts/deploy-verify.mjs
-  printf 'PASS public installer 0.6.0 -> %s: exact image, old login and business records, deployment settings, original volume, networks and loopback port\n' "$next_version"
+  printf 'PASS public installer %s -> %s: exact image, old login and business records, deployment settings, original volume, networks and loopback port\n' "$previous_version" "$next_version"
 
   # The other public fixtures were checked while the neighboring service occupied
   # port 3000. Free only that disposable container for the historical fixture.
