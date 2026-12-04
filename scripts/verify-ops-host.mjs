@@ -2,9 +2,85 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { chmod, mkdir, readFile, rm } from "node:fs/promises";
+import { request as httpRequest } from "node:http";
+import { createServer } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { dockerHost } from "./ops-worker.mjs";
+import { dockerHost, runWorker } from "./ops-worker.mjs";
+import { startMaintenanceServer } from "./ops-bearer-server.mjs";
+
+async function verifyIndependentMaintenance(checkout, saved, readAccounts) {
+  const dir = join(checkout, ".local", "ops");
+  const stateFile = join(checkout, ".local", "server", "deploy.env");
+  const originalState = await readFile(stateFile);
+  const originalAccounts = readAccounts();
+  await mkdir(join(dir, "public", "jobs"), { recursive: true });
+  const host = dockerHost(checkout);
+  const worker = () => runWorker(dir, host);
+  const key = (...args) => execFileSync("bash", ["scripts/maintenance-key.sh", ...args], { cwd: checkout, encoding: "utf8", stdio: "pipe" }).trim();
+  const socket = createServer().listen(0, "127.0.0.1");
+  await new Promise((accept, reject) => { socket.once("listening", accept); socket.once("error", reject); });
+  const { port } = socket.address();
+  await new Promise((accept, reject) => socket.close((error) => error ? reject(error) : accept()));
+  const hostname = "maintenance-ci.example.test";
+  const listener = await startMaintenanceServer(dir, { origin: `https://${hostname}`, port, instanceId: saved.DEPLOY_CHECKOUT_ID });
+  const request = (path, token, action, idempotencyKey = action + "-isolated-test") =>
+    new Promise((resolve, reject) => {
+      const headers = { Host: hostname, "X-Forwarded-Host": hostname, "X-Forwarded-Proto": "https", "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(action ? { "Idempotency-Key": idempotencyKey } : {}) };
+      const req = httpRequest({ host: "127.0.0.1", port, path: "/api/maintenance" + path, method: action ? "POST" : "GET",
+        headers, signal: AbortSignal.timeout(5000) }, (reply) => {
+        let text = "";
+        reply.setEncoding("utf8");
+        reply.on("data", (part) => { text += part; });
+        reply.on("error", reject);
+        reply.on("end", () => resolve({ status: reply.statusCode, body: JSON.parse(text) }));
+      });
+      req.on("error", reject);
+      req.end(action ? JSON.stringify({ action }) : undefined);
+    });
+  let backup;
+  try {
+    assert.equal((await request("/status")).status, 404);
+    const deployment = key("generate");
+    const diagnostics = key("generate", "diagnostics");
+    await worker();
+    assert.equal((await request("/status")).status, 401);
+    assert.equal((await request("/jobs", diagnostics, "stop")).status, 403);
+    assert.equal((await request("/status", diagnostics)).body.operationsReady, true);
+    const perform = async (action) => {
+      const accepted = await request("/jobs", deployment, action);
+      assert.equal(accepted.status, 202, accepted.body.code);
+      await worker();
+      const outcome = await request(`/jobs/${accepted.body.jobId}`, diagnostics);
+      assert.equal(outcome.status, 200);
+      assert.equal(outcome.body.state, "succeeded", outcome.body.error?.code);
+      const replay = await request("/jobs", deployment, action);
+      assert.equal(replay.status, 200);
+      assert.equal(replay.body.jobId, accepted.body.jobId);
+      return outcome.body.jobId;
+    };
+    await perform("stop");
+    assert.deepEqual((await request("/status", diagnostics)).body.health, { app: "stopped", database: "stopped" });
+    await assert.rejects(fetch(saved.APP_ORIGIN, { signal: AbortSignal.timeout(5000) }));
+    await perform("start");
+    assert.deepEqual((await request("/status", diagnostics)).body.health, { app: "healthy", database: "healthy" });
+    await perform("restart");
+    backup = join(dir, "backups", await perform("backup"));
+    execFileSync("sha256sum", ["--status", "-c", "SHA256SUMS"], { cwd: backup, stdio: "pipe" });
+    assert.deepEqual(await readFile(join(backup, "deploy.env")), originalState);
+    assert.deepEqual(await readFile(stateFile), originalState);
+    assert.equal(readAccounts(), originalAccounts);
+    const upstream = await fetch(saved.APP_ORIGIN, { signal: AbortSignal.timeout(5000) });
+    assert.equal(upstream.status, 200);
+    console.log("PASS 独立回环维护入口在应用和数据库停机时仍可鉴权、读状态、启动恢复、重启及创建备份");
+  } finally {
+    await new Promise((accept) => listener.close(accept));
+    key("revoke", "diagnostics");
+    key("revoke");
+    if (backup) await rm(backup, { recursive: true, force: true });
+  }
+}
 
 // Use only the disposable Actions Compose database already started by the smoke check.
 export async function verifyOpsHost(saved) {
@@ -39,4 +115,5 @@ export async function verifyOpsHost(saved) {
     if (created) docker([container, "dropdb", "-U", "deptflow_admin", restored]);
     await rm(backup, { recursive: true, force: true });
   }
+  await verifyIndependentMaintenance(checkout, saved, () => docker([container, "psql", "-XAt", "-U", "deptflow_admin", "-d", "deptflow", "-c", "SELECT id,email FROM app_users ORDER BY id"]));
 }

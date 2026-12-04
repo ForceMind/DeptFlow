@@ -1,4 +1,4 @@
-import { catalog, finalStates, hash, hashPattern, idPattern, OpsError, queued, readJson, readPhase, recentStatus, savedJobs, saveJson } from "./ops-state.mjs";
+import { catalog, finalStates, hash, hashPattern, idPattern, maintenanceActions, OpsError, queued, readJson, readPhase, recentStatus, savedJobs, saveJson } from "./ops-state.mjs";
 
 const labels = {
   succeeded: "已确认目标版本运行且健康。",
@@ -8,6 +8,7 @@ const labels = {
   RECOVERY_REQUIRED: "迁移或启动阶段未能确认成功，请检查恢复点。",
   INTERRUPTED: "执行器中断，已停止该次请求。",
   REQUEST_UNAVAILABLE: "请求已过期或维护权限已撤销。",
+  OPERATION_FAILED: "操作未达到预期状态，请检查当前服务状态。",
 };
 
 const result = (value, status = 200) => ({ status, value });
@@ -15,10 +16,45 @@ const result = (value, status = 200) => ({ status, value });
 function describe(job, base) {
   return {
     jobId: job.id, state: job.state ?? "queued", phase: job.phase ?? null,
-    releaseId: job.releaseId, previousReleaseId: job.expectedCurrentReleaseId,
-    updatedAt: job.updatedAt ?? job.queuedAt, statusUrl: `${base}/upgrades/${job.id}`,
+    ...(job.action ? { action: job.action } : { releaseId: job.releaseId, previousReleaseId: job.expectedCurrentReleaseId }),
+    updatedAt: job.updatedAt ?? job.queuedAt, statusUrl: `${base}/${job.action ? "jobs" : "upgrades"}/${job.id}`,
     ...(job.error ? { error: { code: job.error, summary: labels[job.error] ?? "维护任务失败。" } } : {}),
   };
+}
+
+async function requestAction(files, options) {
+  const { actor, actorPattern, base, idempotencyKey, instanceId, readInput, signJob } = options;
+  if (!signJob) throw new OpsError(403, "MAINTENANCE_DEPLOY_REQUIRED", "需要部署密钥才能提交维护操作。");
+  if (typeof idempotencyKey !== "string" || !/^[A-Za-z0-9._-]{8,128}$/.test(idempotencyKey))
+    throw new OpsError(400, "IDEMPOTENCY_KEY_REQUIRED", "请提供有效的 Idempotency-Key。");
+  const input = await readInput();
+  if (!input || typeof input !== "object" || Object.keys(input).length !== 1 || !maintenanceActions.includes(input.action))
+    throw new OpsError(400, "INVALID_ACTION", "请选择支持的维护操作。");
+  const id = hash(`${actor}\0action\0${idempotencyKey}`);
+  const prior = async () => {
+    const job = await details(files, id, actorPattern);
+    if (!job) return null;
+    if (job.action !== input.action) throw new OpsError(409, "IDEMPOTENCY_CONFLICT", "此幂等键已用于其他维护请求。");
+    return result(describe(job, base), finalStates.includes(job.state) ? 200 : 202);
+  };
+  const existing = await prior();
+  if (existing) return existing;
+  const busy = () => new OpsError(409, "MAINTENANCE_IN_PROGRESS", "已有维护任务。");
+  if (await readJson(files.running)) throw busy();
+  const status = await readJson(files.status);
+  if (!recentStatus(status) || !status.operationsSupported || !hashPattern.test(instanceId))
+    throw new OpsError(503, "STATUS_UNAVAILABLE", "执行器尚未就绪。");
+  if (status.recoveryRequired || await readJson(files.recovery)) throw new OpsError(409, "RECOVERY_REQUIRED", labels.RECOVERY_REQUIRED);
+  const item = { id, instance: instanceId, actor, action: input.action, queuedAt: new Date().toISOString() };
+  try {
+    await saveJson(files.request, { ...item, proof: signJob(item) }, { exclusive: true });
+  } catch (error) {
+    if (error.code !== "EEXIST") throw error;
+    const queuedResult = await prior();
+    if (queuedResult) return queuedResult;
+    throw busy();
+  }
+  return result(describe(item, base), 202);
 }
 
 async function details(files, id, actorPattern) {
@@ -86,22 +122,23 @@ async function logs(files, parameters) {
   if (cursor && at === -1) throw new OpsError(400, "INVALID_LOG_CURSOR");
   const selected = items.slice(at + 1, at + 1 + limit);
   return { items: selected.map((job) => ({
-    time: job.updatedAt, level: job.state === "succeeded" ? "info" : "error", source: "upgrade", code: job.error ?? job.state,
-    summary: labels[job.error ?? job.state] ?? "维护任务结束。",
+    time: job.updatedAt, level: job.state === "succeeded" ? "info" : "error", source: job.action ?? "upgrade", code: job.error ?? job.state,
+    summary: job.action && job.state === "succeeded" ? "维护操作已完成。" : labels[job.error ?? job.state] ?? "维护任务结束。",
   })), nextCursor: items.length > at + 1 + limit ? selected.at(-1).id : null };
 }
 
 export function operationPath(url, base) {
   const path = url.pathname.slice(base.length);
   if (url.pathname !== `${base}${path}`) return null;
-  if (["/status", "/releases", "/logs", "/upgrades"].includes(path)) return path;
-  return /^\/upgrades\/[a-f0-9]{64}$/.test(path) ? path : null;
+  if (["/status", "/releases", "/logs", "/upgrades", "/jobs"].includes(path)) return path;
+  return /^\/(upgrades|jobs)\/[a-f0-9]{64}$/.test(path) ? path : null;
 }
 
 export async function runOperation(files, options) {
   const { url, method, base, actorPattern, instanceId, liveStatus } = options;
   const path = operationPath(url, base);
   if (path === "/upgrades" && method === "POST") return requestUpgrade(files, options);
+  if (path === "/jobs" && method === "POST" && options.allowOperations) return requestAction(files, options);
   if (method !== "GET") throw new OpsError(405, "METHOD_NOT_ALLOWED");
   if (path === "/status") {
     const observed = await readJson(files.status);
@@ -114,8 +151,11 @@ export async function runOperation(files, options) {
       instanceId, observedAt: observed?.observedAt ?? null,
       activeRelease: observed?.activeRelease ?? null,
       health: local?.health ?? (fresh ? observed.health : { app: "unknown", database: "unknown" }),
-      ...(local ? { version: local.version, upgradeWorkerReady: Boolean(fresh && observed.activeRelease) } : {}),
-      activeUpgrade: job && !finalStates.includes(job.state) ? describe(job, base) : null,
+      ...(local || options.allowOperations ? { version: local?.version ?? (fresh ? observed.activeRelease?.version ?? null : null),
+        upgradeWorkerReady: Boolean(fresh && observed.activeRelease) } : {}),
+      ...(options.allowOperations ? { operationsReady: Boolean(fresh && observed.operationsSupported),
+        activeOperation: job?.action && !finalStates.includes(job.state) ? describe(job, base) : null } : {}),
+      activeUpgrade: job && !job.action && !finalStates.includes(job.state) ? describe(job, base) : null,
       recoveryRequired: Boolean(observed?.recoveryRequired || await readJson(files.recovery)),
     });
   }
@@ -123,7 +163,11 @@ export async function runOperation(files, options) {
   if (path === "/releases") return result({ items: await catalog(files) });
   if (path?.startsWith("/upgrades/")) {
     const job = await details(files, path.slice("/upgrades/".length), actorPattern);
-    if (job) return result(describe(job, base));
+    if (job && !job.action) return result(describe(job, base));
+  }
+  if (options.allowOperations && path?.startsWith("/jobs/")) {
+    const job = await details(files, path.slice("/jobs/".length), actorPattern);
+    if (job?.action) return result(describe(job, base));
   }
   throw new OpsError(404, "NOT_FOUND");
 }

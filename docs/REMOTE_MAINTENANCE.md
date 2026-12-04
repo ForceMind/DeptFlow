@@ -30,6 +30,19 @@ bash scripts/maintenance-key.sh
 
 版本和数据库诊断在工作台内直接执行。固定版本升级仍通过宿主执行器和签名发布清单验收。使用同域方式时，下面的 Cloudflare 独立管理主机和 Access 策略无需配置，也无需运行 `start-ops.sh`。沿用签名发布清单、宿主执行器与 `public`、`progress`、`backups` 目录，将同域信箱 `.local/ops/app-inbox` 设为部署管理员所有、组 `1000`、模式 `2770`。宿主执行器从同域信箱校验任务签名和当前公钥，Access 信箱保持独立。诊断就绪而升级执行器尚未就绪时，升级返回 `503`。
 
+## 同域独立回环入口 · 0.7.4 候选
+
+维护监听器与业务应用、PostgreSQL 分开运行。安装和启动部署后，在部署目录以部署管理员执行 `bash scripts/start-maintenance.sh 8171`。选用空闲的回环端口。命令需要宿主已备好 Node.js 22.12 以上、systemd 和 Docker Compose，使用部署配置内的固定镜像启动监听器，并用实例专属 timer 调用宿主执行器。回环监听器的容器只读取公钥和状态并写入签名信箱。
+
+在现有工作台 hostname 中，将 `/api/maintenance/*` 路径转发到该监听器的 `http://127.0.0.1:8171`，并在工作台默认地址规则之前匹配。转发保留工作台的 HTTPS Host、X-Forwarded-Host 与 X-Forwarded-Proto。收到的 HTTPS 域名与转发头须匹配部署配置。使用已有密钥查询 `GET /api/maintenance/status`，执行器确认现有应用和数据库容器后会报告 `operationsReady: true`。应用与数据库停机时，该入口仍由 Tunnel 提供访问。
+
+| 接口 | 作用 |
+| --- | --- |
+| `POST /api/maintenance/jobs` | 使用部署密钥及 `Idempotency-Key`，发送 `{"action":"start"}`、`stop`、`restart` 或 `backup` |
+| `GET /api/maintenance/jobs/{jobId}` | 使用诊断或部署密钥回查任务；相同幂等键和操作回读原任务结果 |
+
+生命周期操作仅作用于已存在且通过归属检查的应用与数据库容器。启动先确认数据库健康，再启动应用并确认其健康。停止会停掉两者。单独备份保存在宿主维护目录，包含数据库、配置、源码版本与校验和。用同域入口提交升级仍沿用现有签名清单和固定发布接口。
+
 ## 独立 Cloudflare Access 入口
 
 生产启用依赖已发布且包含本功能的 DeptFlow 固定镜像、既有 DeptFlow 部署、同机 Cloudflare Tunnel，以及有 Docker 本地权限的专用宿主执行器。维护服务独立启用，工作台和数据库继续使用自己的部署配置。宿主执行器使用 Node.js 22.12 以上版本及现有部署脚本的 Linux 工具，应用镜像由 Actions 构建。生产接入需要经营者配置真实域名、签名信任根和 Access 服务身份。

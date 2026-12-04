@@ -14,6 +14,7 @@ export const clientPattern = /^[a-f0-9]{32}\.access$/;
 export const permissionNames = ["diagnostics:read", "deploy:write"];
 export const stages = ["preflight", "pull", "migrate", "start", "health_check"];
 export const finalStates = ["succeeded", "failed", "needs_recovery"];
+export const maintenanceActions = ["start", "stop", "restart", "backup"];
 export const hash = (value) => createHash("sha256").update(value).digest("hex");
 export const targetImage = ({ imageDigest }) => imagePrefix + imageDigest;
 
@@ -105,9 +106,10 @@ export async function catalog(files, platform = `linux/${process.arch === "x64" 
 
 export async function queued(files, actorPattern = clientPattern) {
   const item = await readJson(files.request, 4096);
-  if (item && (![item.id, item.releaseId, item.expectedCurrentReleaseId, item.actor, item.queuedAt].every((value) => typeof value === "string") ||
-    !hashPattern.test(item.id) || !idPattern.test(item.releaseId) ||
-    !idPattern.test(item.expectedCurrentReleaseId) || !actorPattern.test(item.actor) ||
+  if (item && (typeof item !== "object" || ![item.id, item.actor, item.queuedAt].every((value) => typeof value === "string") ||
+    !hashPattern.test(item.id) || !actorPattern.test(item.actor) ||
+    (Object.hasOwn(item, "action") ? !maintenanceActions.includes(item.action) :
+      ![item.releaseId, item.expectedCurrentReleaseId].every((value) => typeof value === "string" && idPattern.test(value))) ||
     !Number.isFinite(Date.parse(item.queuedAt)))) throw new Error("Invalid upgrade request");
   return item;
 }

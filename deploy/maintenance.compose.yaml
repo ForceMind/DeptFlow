@@ -1,0 +1,29 @@
+name: ${DEPLOY_MAINTENANCE_PROJECT:?Missing maintenance project identity}
+services:
+  maintenance:
+    image: ${DEPLOY_MAINTENANCE_IMAGE:?Missing maintenance image}
+    command: [node, scripts/ops-bearer-server.mjs]
+    user: "1000:1000"
+    init: true
+    restart: unless-stopped
+    network_mode: host
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    mem_limit: 192m
+    environment:
+      APP_ORIGIN: ${APP_ORIGIN:?Missing application origin}
+      MAINTENANCE_PORT: ${MAINTENANCE_PORT:?Missing maintenance port}
+      DEPTFLOW_OPS_INSTANCE_ID: ${DEPTFLOW_OPS_INSTANCE_ID:?Missing deployment identity}
+    logging:
+      options: { max-size: 10m, max-file: "3" }
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:'+process.env.MAINTENANCE_PORT+'/healthz',{signal:AbortSignal.timeout(2000)}).then(r=>{process.exitCode=r.status===204?0:1},()=>{process.exitCode=1})"]
+      interval: 3s
+      timeout: 3s
+      retries: 6
+    volumes:
+      - ${DEPLOY_OPS_DIR:?Missing maintenance state directory}/policy:/ops/policy:ro
+      - ${DEPLOY_OPS_DIR}/public:/ops/public:ro
+      - ${DEPLOY_OPS_DIR}/progress:/ops/progress:ro
+      - ${DEPLOY_OPS_DIR}/app-inbox:/ops/app-inbox

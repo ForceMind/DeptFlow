@@ -41,16 +41,17 @@ export function dockerHost(checkout) {
     }
     const [app, db] = await Promise.all([inspectService("app"), inspectService("db")]);
     const health = { app: app?.status ?? "stopped", database: db?.status ?? "stopped" };
+    const operationsSupported = Boolean(app && db);
     const imageDigest = app?.reference?.startsWith(imagePrefix) ? app.reference.slice(imagePrefix.length) : "";
     if (!app?.running || !digestPattern.test(imageDigest) || !/^sha256:[a-f0-9]{64}$/.test(app.image))
-      return { health, activeRelease: null };
+      return { health, activeRelease: null, operationsSupported };
     if (app.ports?.length !== 1 || app.ports[0].HostIp !== "127.0.0.1" || app.ports[0].HostPort !== state.APP_PORT)
       throw new Error("App port not bound to the expected loopback address");
     const [sourceSha, digests] = (await docker(["image", "inspect", "--format", '{{json (index .Config.Labels "org.opencontainers.image.revision")}}\n{{json .RepoDigests}}', app.image])).split("\n").map((line) => JSON.parse(line));
-    if (!shaPattern.test(sourceSha) || !digests?.includes(app.reference)) return { health, activeRelease: null };
+    if (!shaPattern.test(sourceSha) || !digests?.includes(app.reference)) return { health, activeRelease: null, operationsSupported };
     const known = releases.find((entry) => entry.sourceSha === sourceSha && entry.imageDigest === imageDigest);
     const version = await docker(["exec", app.container, "node", "-p", "require('./package.json').version"]).catch(() => "");
-    return { health, activeRelease: { id: known?.id ?? sourceSha, version: versionPattern.test(version) ? version : null, sourceSha, imageDigest } };
+    return { health, operationsSupported, activeRelease: { id: known?.id ?? sourceSha, version: versionPattern.test(version) ? version : null, sourceSha, imageDigest } };
   }
 
   async function deploy(release, baseline, item) {
@@ -71,7 +72,11 @@ export function dockerHost(checkout) {
       });
     });
   }
-  return { inspect, deploy };
+  async function perform(action, id) {
+    await exec("bash", [join(checkout, "scripts", "ops-lifecycle.sh"), action, id],
+      { cwd: checkout, env: deploymentEnvironment(), timeout: 15 * 60_000, maxBuffer: 32 * 1024 });
+  }
+  return { inspect, deploy, perform };
 }
 
 export async function runWorker(directory, host, instance = hash(resolve(directory, "..", ".."))) {
@@ -80,7 +85,8 @@ export async function runWorker(directory, host, instance = hash(resolve(directo
   const releases = await catalog(files).catch(() => []);
   async function observe() {
     const data = await host.inspect(releases).catch(() => ({ health: unhealthy, activeRelease: null }));
-    const status = { ...data, observedAt: stamp(), recoveryRequired: Boolean(await readJson(files.recovery)) };
+    const status = { ...data, operationsSupported: typeof host.perform === "function" && Boolean(data.operationsSupported),
+      observedAt: stamp(), recoveryRequired: Boolean(await readJson(files.recovery)) };
     await saveJson(files.status, status);
     return status;
   }
@@ -113,7 +119,10 @@ export async function runWorker(directory, host, instance = hash(resolve(directo
   if (savedRun) {
     const source = savedRun.source === "app" ? app : files;
     const previous = await readJson(files.job(savedRun.job.id));
-    if (!previous || !finalStates.includes(previous.state)) return failed(source, savedRun.job, "INTERRUPTED");
+    if (!previous || !finalStates.includes(previous.state)) {
+      if (savedRun.job.action) return finish(source, savedRun.job, "failed", "preflight", "INTERRUPTED");
+      return failed(source, savedRun.job, "INTERRUPTED");
+    }
     await clearRequest(source, savedRun.job);
     await unlink(files.running);
     return;
@@ -133,14 +142,22 @@ export async function runWorker(directory, host, instance = hash(resolve(directo
     await removeRequest(app);
     return;
   }
-  const { id, releaseId, expectedCurrentReleaseId, actor, queuedAt } = pending;
-  const item = { id, releaseId, expectedCurrentReleaseId, actor, queuedAt };
+  const { id, releaseId, expectedCurrentReleaseId, actor, queuedAt, action } = pending;
+  if (action && source !== app) { await removeRequest(source); return; }
+  const item = { id, actor, queuedAt, ...(action ? { action } : { releaseId, expectedCurrentReleaseId }) };
   const previous = await readJson(files.job(item.id));
   if (previous && (previous.actor !== item.actor || finalStates.includes(previous.state))) { await clearRequest(source, item); return; }
   if (previous?.state === "running") return failed(source, item, "INTERRUPTED");
   if (source === app && age > 10 * 60_000)
     return finish(source, item, "failed", "preflight", "REQUEST_UNAVAILABLE");
   if (baseline.recoveryRequired) return finish(source, item, "failed", "preflight", "RECOVERY_REQUIRED");
+  if (action) {
+    await saveJson(files.running, { source: "app", job: item });
+    await saveJson(files.job(id), { ...item, state: "running", phase: "preflight", updatedAt: stamp() });
+    try { await host.perform(action, id); }
+    catch { return finish(source, item, "failed", "preflight", "OPERATION_FAILED"); }
+    return finish(source, item, "succeeded", "health_check");
+  }
   if (source === files) {
     const settings = await config(files).catch(() => null);
     if (!settings?.services[item.actor]?.includes("deploy:write") || age < 0 || age > 10 * 60_000)

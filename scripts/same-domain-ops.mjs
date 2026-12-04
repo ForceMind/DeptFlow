@@ -26,7 +26,7 @@ function shouldAudit(status) {
 export function beginMaintenanceAudit(request) {
   const requestId = randomUUID();
   const path = operationPath(new URL(request.url), base);
-  const route = path?.startsWith("/upgrades/") ? "/upgrades/:id" : path ?? "unknown";
+  const route = path?.replace(/\/[a-f0-9]{64}$/, "/:id") ?? "unknown";
   const method = ["GET", "POST"].includes(request.method) ? request.method : "OTHER";
   let actor = null;
   return {
@@ -39,7 +39,7 @@ export function beginMaintenanceAudit(request) {
   };
 }
 
-export async function sameDomainOperation(directory, instanceId, request, readInput, liveStatus, onAuthorized = () => {}) {
+export async function sameDomainOperation(directory, instanceId, request, readInput, liveStatus, onAuthorized = () => {}, allowOperations = false) {
   const files = operationsFiles(directory);
   const auth = await authorizeMaintenance(files, request.headers.get("authorization"));
   onAuthorized(auth.actor);
@@ -50,7 +50,7 @@ export async function sameDomainOperation(directory, instanceId, request, readIn
     if (!hashPattern.test(instanceId)) throw new OpsError(503, "STATUS_UNAVAILABLE", "执行器尚未确认当前实例。");
   }
   return runOperation({ ...files, request: files.appRequest }, {
-    ...auth, url, method: request.method, base, instanceId, liveStatus, readInput,
+    ...auth, url, method: request.method, base, instanceId, liveStatus, readInput, allowOperations,
     actorPattern: maintenanceActorPattern, idempotencyKey: request.headers.get("idempotency-key"),
   });
 }
