@@ -70,6 +70,8 @@
 
 [首批 Actions](https://github.com/ForceMind/DeptFlow/actions/runs/47294464182)通过源代码及现有部署回归，并在真实 Compose 应用与数据库上用独立监听进程验收停机恢复。随后将同一验收迁移到独立维护容器，补验生产 Compose 配置、公钥和状态只读挂载以及签名信箱的写入权限。
 
+[最终候选 Actions](https://github.com/ForceMind/DeptFlow/actions/runs/47296344812) 对提交 `e7932b5` 完成全量验证。真实独立维护容器能在业务应用和数据库都停止时鉴权并查询状态。启停、重启、备份校验、幂等回读以及原账号和配置的回读均通过。以模拟 Tunnel 请求头验收回环上游；生产 Tunnel 与 systemd 安装仍待实际接入核验。首批接手入口是 `scripts/start-maintenance.sh` 和[远程维护手册](REMOTE_MAINTENANCE.md#同域独立回环入口--074-候选)。0.7.4 镜像待发布。
+
 ## 项目记忆
 
 - 项目生命周期与健康状态分开记录。计划条目引用任务，周计划历史快照保留当时的事实。
