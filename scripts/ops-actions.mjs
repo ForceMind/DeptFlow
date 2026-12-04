@@ -1,4 +1,4 @@
-import { catalog, finalStates, hash, hashPattern, idPattern, maintenanceActions, OpsError, queued, readJson, readPhase, recentStatus, savedJobs, saveJson } from "./ops-state.mjs";
+import { backupChecks, catalog, finalStates, hash, hashPattern, idPattern, OpsError, queued, readJson, readPhase, recentStatus, savedJobs, saveJson, validMaintenanceAction } from "./ops-state.mjs";
 
 const labels = {
   succeeded: "已确认目标版本运行且健康。",
@@ -9,14 +9,18 @@ const labels = {
   INTERRUPTED: "执行器中断，已停止该次请求。",
   REQUEST_UNAVAILABLE: "请求已过期或维护权限已撤销。",
   OPERATION_FAILED: "操作未达到预期状态，请检查当前服务状态。",
+  BACKUP_INVALID: "备份不存在、归属不符或校验失败。",
+  RESTORE_REHEARSAL_FAILED: "隔离恢复预演失败。",
 };
 
 const result = (value, status = 200) => ({ status, value });
 
 function describe(job, base) {
+  const backupId = job.backupId ?? (job.action === "backup" && job.state === "succeeded" ? job.id : undefined);
   return {
     jobId: job.id, state: job.state ?? "queued", phase: job.phase ?? null,
     ...(job.action ? { action: job.action } : { releaseId: job.releaseId, previousReleaseId: job.expectedCurrentReleaseId }),
+    ...(backupId ? { backupId } : {}),
     updatedAt: job.updatedAt ?? job.queuedAt, statusUrl: `${base}/${job.action ? "jobs" : "upgrades"}/${job.id}`,
     ...(job.error ? { error: { code: job.error, summary: labels[job.error] ?? "维护任务失败。" } } : {}),
   };
@@ -28,13 +32,14 @@ async function requestAction(files, options) {
   if (typeof idempotencyKey !== "string" || !/^[A-Za-z0-9._-]{8,128}$/.test(idempotencyKey))
     throw new OpsError(400, "IDEMPOTENCY_KEY_REQUIRED", "请提供有效的 Idempotency-Key。");
   const input = await readInput();
-  if (!input || typeof input !== "object" || Object.keys(input).length !== 1 || !maintenanceActions.includes(input.action))
-    throw new OpsError(400, "INVALID_ACTION", "请选择支持的维护操作。");
+  if (!input || typeof input !== "object" || Object.keys(input).length !== (input.backupId === undefined ? 1 : 2) || !validMaintenanceAction(input))
+    throw new OpsError(400, "INVALID_ACTION", "请选择支持的维护操作并提供所需参数。");
   const id = hash(`${actor}\0action\0${idempotencyKey}`);
   const prior = async () => {
     const job = await details(files, id, actorPattern);
     if (!job) return null;
-    if (job.action !== input.action) throw new OpsError(409, "IDEMPOTENCY_CONFLICT", "此幂等键已用于其他维护请求。");
+    if (job.action !== input.action || job.backupId !== input.backupId)
+      throw new OpsError(409, "IDEMPOTENCY_CONFLICT", "此幂等键已用于其他维护请求。");
     return result(describe(job, base), finalStates.includes(job.state) ? 200 : 202);
   };
   const existing = await prior();
@@ -44,8 +49,10 @@ async function requestAction(files, options) {
   const status = await readJson(files.status);
   if (!recentStatus(status) || !status.operationsSupported || !hashPattern.test(instanceId))
     throw new OpsError(503, "STATUS_UNAVAILABLE", "执行器尚未就绪。");
-  if (status.recoveryRequired || await readJson(files.recovery)) throw new OpsError(409, "RECOVERY_REQUIRED", labels.RECOVERY_REQUIRED);
-  const item = { id, instance: instanceId, actor, action: input.action, queuedAt: new Date().toISOString() };
+  if (!backupChecks.includes(input.action) && (status.recoveryRequired || await readJson(files.recovery)))
+    throw new OpsError(409, "RECOVERY_REQUIRED", labels.RECOVERY_REQUIRED);
+  const item = { id, instance: instanceId, actor, action: input.action,
+    ...(input.backupId ? { backupId: input.backupId } : {}), queuedAt: new Date().toISOString() };
   try {
     await saveJson(files.request, { ...item, proof: signJob(item) }, { exclusive: true });
   } catch (error) {
@@ -130,7 +137,7 @@ async function logs(files, parameters) {
 export function operationPath(url, base) {
   const path = url.pathname.slice(base.length);
   if (url.pathname !== `${base}${path}`) return null;
-  if (["/status", "/releases", "/logs", "/upgrades", "/jobs"].includes(path)) return path;
+  if (["/status", "/releases", "/logs", "/upgrades", "/jobs", "/backups"].includes(path)) return path;
   return /^\/(upgrades|jobs)\/[a-f0-9]{64}$/.test(path) ? path : null;
 }
 
@@ -161,6 +168,14 @@ export async function runOperation(files, options) {
   }
   if (path === "/logs") return result(await logs(files, url.searchParams));
   if (path === "/releases") return result({ items: await catalog(files) });
+  if (options.allowOperations && path === "/backups") {
+    const observed = await readJson(files.status);
+    if (!recentStatus(observed) || !Array.isArray(observed.backups)) throw new OpsError(503, "STATUS_UNAVAILABLE");
+    const after = url.searchParams.get("after");
+    if (after !== null && !hashPattern.test(after)) throw new OpsError(400, "INVALID_BACKUP_CURSOR");
+    const page = observed.backups.filter((id) => after === null || id > after).slice(0, 51);
+    return result({ items: page.slice(0, 50).map((backupId) => ({ backupId })), nextCursor: page.length > 50 ? page[49] : null });
+  }
   if (path?.startsWith("/upgrades/")) {
     const job = await details(files, path.slice("/upgrades/".length), actorPattern);
     if (job && !job.action) return result(describe(job, base));

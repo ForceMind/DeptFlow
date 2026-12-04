@@ -4,7 +4,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { parseState } from "./deploy-state.mjs";
-import { catalog, config, digestPattern, finalStates, hash, imagePrefix, operationsFiles, queued, readJson, readPhase, saveJson, shaPattern, stages, targetImage, versionPattern } from "./ops-state.mjs";
+import { backupChecks, backupIds, catalog, config, digestPattern, finalStates, hash, imagePrefix, operationsFiles, queued, readJson, readPhase, saveJson, shaPattern, stages, targetImage, versionPattern } from "./ops-state.mjs";
 import { maintenanceActorPattern, verifyMaintenanceJob } from "./maintenance-auth.mjs";
 
 const exec = promisify(execFile);
@@ -72,8 +72,10 @@ export function dockerHost(checkout) {
       });
     });
   }
-  async function perform(action, id) {
-    await exec("bash", [join(checkout, "scripts", "ops-lifecycle.sh"), action, id],
+  async function perform(action, id, backupId) {
+    const args = [join(checkout, "scripts", "ops-lifecycle.sh"), action, id];
+    if (backupId) args.push(backupId);
+    await exec("bash", args,
       { cwd: checkout, env: deploymentEnvironment(), timeout: 15 * 60_000, maxBuffer: 32 * 1024 });
   }
   return { inspect, deploy, perform };
@@ -86,6 +88,7 @@ export async function runWorker(directory, host, instance = hash(resolve(directo
   async function observe() {
     const data = await host.inspect(releases).catch(() => ({ health: unhealthy, activeRelease: null }));
     const status = { ...data, operationsSupported: typeof host.perform === "function" && Boolean(data.operationsSupported),
+      backups: await backupIds(files),
       observedAt: stamp(), recoveryRequired: Boolean(await readJson(files.recovery)) };
     await saveJson(files.status, status);
     return status;
@@ -118,6 +121,7 @@ export async function runWorker(directory, host, instance = hash(resolve(directo
   const savedRun = await readJson(files.running);
   if (savedRun) {
     const source = savedRun.source === "app" ? app : files;
+    if (backupChecks.includes(savedRun.job.action)) await host.perform("cleanup-rehearsal", savedRun.job.id);
     const previous = await readJson(files.job(savedRun.job.id));
     if (!previous || !finalStates.includes(previous.state)) {
       if (savedRun.job.action) return finish(source, savedRun.job, "failed", "preflight", "INTERRUPTED");
@@ -142,20 +146,29 @@ export async function runWorker(directory, host, instance = hash(resolve(directo
     await removeRequest(app);
     return;
   }
-  const { id, releaseId, expectedCurrentReleaseId, actor, queuedAt, action } = pending;
+  const { id, releaseId, expectedCurrentReleaseId, actor, queuedAt, action, backupId } = pending;
   if (action && source !== app) { await removeRequest(source); return; }
-  const item = { id, actor, queuedAt, ...(action ? { action } : { releaseId, expectedCurrentReleaseId }) };
+  const item = { id, actor, queuedAt, ...(action ? { action } : { releaseId, expectedCurrentReleaseId }),
+    ...(backupId ? { backupId } : {}) };
   const previous = await readJson(files.job(item.id));
   if (previous && (previous.actor !== item.actor || finalStates.includes(previous.state))) { await clearRequest(source, item); return; }
   if (previous?.state === "running") return failed(source, item, "INTERRUPTED");
   if (source === app && age > 10 * 60_000)
     return finish(source, item, "failed", "preflight", "REQUEST_UNAVAILABLE");
-  if (baseline.recoveryRequired) return finish(source, item, "failed", "preflight", "RECOVERY_REQUIRED");
+  if (baseline.recoveryRequired && !backupChecks.includes(action))
+    return finish(source, item, "failed", "preflight", "RECOVERY_REQUIRED");
   if (action) {
     await saveJson(files.running, { source: "app", job: item });
     await saveJson(files.job(id), { ...item, state: "running", phase: "preflight", updatedAt: stamp() });
-    try { await host.perform(action, id); }
-    catch { return finish(source, item, "failed", "preflight", "OPERATION_FAILED"); }
+    let failure;
+    try { await host.perform(action, id, backupId); }
+    catch (error) {
+      failure = backupChecks.includes(action) && error.code === 3 ? "BACKUP_INVALID" :
+        action === "rehearse-restore" ? "RESTORE_REHEARSAL_FAILED" : "OPERATION_FAILED";
+    }
+    // If cleanup fails, keep the running record so the next worker run retries it.
+    if (backupChecks.includes(action)) await host.perform("cleanup-rehearsal", id);
+    if (failure) return finish(source, item, "failed", "preflight", failure);
     return finish(source, item, "succeeded", "health_check");
   }
   if (source === files) {

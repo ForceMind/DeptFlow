@@ -19,7 +19,9 @@ async function keyExists(path) {
 
 const keyBytes = (key) => key.export({ type: "spki", format: "der" });
 const actorFor = (key) => `key-${hash(keyBytes(key)).slice(0, 32)}`;
-const proofBytes = (job) => Buffer.from(JSON.stringify(job.action ? [
+const proofBytes = (job) => Buffer.from(JSON.stringify(job.backupId ? [
+  "DeptFlow maintenance backup action v1", job.instance, job.id, job.actor, job.action, job.backupId, job.queuedAt,
+] : job.action ? [
   "DeptFlow maintenance action v1", job.instance, job.id, job.actor, job.action, job.queuedAt,
 ] : [
   "DeptFlow maintenance upgrade v1", job.instance, job.id, job.actor, job.releaseId, job.expectedCurrentReleaseId, job.queuedAt,

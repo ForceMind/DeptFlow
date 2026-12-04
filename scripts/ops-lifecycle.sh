@@ -3,8 +3,14 @@ set -euo pipefail
 umask 077
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 cd -- "$(pwd -P)"
-[[ $# == 2 && $1 =~ ^(start|stop|restart|backup)$ && $2 =~ ^[0-9a-f]{64}$ ]] || exit 2
+[[ $# -ge 2 && $2 =~ ^[0-9a-f]{64}$ ]] || exit 2
+case $1 in
+  start|stop|restart|backup|cleanup-rehearsal) [[ $# == 2 ]] ;;
+  verify-backup|rehearse-restore) [[ $# == 3 && $3 =~ ^[0-9a-f]{64}$ ]] ;;
+  *) exit 2 ;;
+esac
 action=$1
+job_id=$2
 env_file="$PWD/.local/server/deploy.env"
 [[ -f $env_file && ! -L $env_file ]] || exit 1
 exec 9>".local/server/deploy.lock"
@@ -20,6 +26,19 @@ image=$(sed -n 's/^DEPLOY_IMAGE=//p' "$env_file")
 project_lock=$(printf '%s' "$project" | sha256sum | cut -d ' ' -f 1)
 exec 8>>"/tmp/deptflow-project-$project_lock.lock"
 flock -n 8
+rehearsal_name="deptflow-rehearsal-${checkout_id:0:12}-$job_id"
+remove_rehearsal() {
+  local id
+  id=$(docker ps -aq --no-trunc --filter "label=io.deptflow.checkout=$checkout_id" \
+    --filter "label=io.deptflow.rehearsal=$job_id") || return 1
+  [[ -n $id ]] || return 0
+  [[ $id =~ ^[a-f0-9]{64}$ && $(docker inspect --format '{{.Name}} {{.HostConfig.NetworkMode}}' "$id") == "/$rehearsal_name none" ]] || return 1
+  docker rm -f "$id" >/dev/null
+}
+if [[ $action == cleanup-rehearsal ]]; then
+  remove_rehearsal
+  exit
+fi
 source scripts/deploy-ownership.sh
 assert_deployment_ownership
 
@@ -55,6 +74,15 @@ if [[ $action == backup ]]; then
   DEPTFLOW_OPS_EXPECTED_SHA=$(git rev-parse --verify HEAD)
   mkdir -p -m 0700 -- "$ops_dir/backups"
   ops_save_recovery_point
+  exit
+fi
+if [[ $action == verify-backup || $action == rehearse-restore ]]; then
+  source scripts/ops-backup-check.sh
+  validate_recovery_point "$3" || exit 3
+  db_image=$(docker inspect --format '{{.Image}}' "$db")
+  [[ $db_image =~ ^sha256:[a-f0-9]{64}$ ]]
+  trap remove_rehearsal EXIT
+  check_recovery_point
   exit
 fi
 if [[ $action != start ]]; then

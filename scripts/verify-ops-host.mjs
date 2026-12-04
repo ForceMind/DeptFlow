@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { chmod, mkdir, readFile, rm } from "node:fs/promises";
+import { appendFile, chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { dockerHost } from "./ops-worker.mjs";
+import { operationsFiles, readJson, saveJson } from "./ops-state.mjs";
 
 async function verifyIndependentMaintenance(checkout, saved, readAccounts) {
   const dir = join(checkout, ".local", "ops");
@@ -35,7 +36,7 @@ async function verifyIndependentMaintenance(checkout, saved, readAccounts) {
     DEPLOY_MAINTENANCE_IMAGE: saved.DEPLOY_RELEASE_IMAGE || saved.DEPLOY_IMAGE };
   const compose = (...args) => execFileSync("docker", ["compose", "-f", "deploy/maintenance.compose.yaml", ...args],
     { cwd: checkout, env: composeEnv, encoding: "utf8", timeout: 45_000, stdio: "pipe" }).trim();
-  const request = (path, token, action, extra = {}) =>
+  const request = (path, token, action, extra = {}, backupId) =>
     new Promise((resolve, reject) => {
       const headers = { Host: hostname, "X-Forwarded-Proto": "https", "Content-Type": "application/json",
         ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(action ? { "Idempotency-Key": action + "-isolated-test" } : {}), ...extra };
@@ -48,7 +49,7 @@ async function verifyIndependentMaintenance(checkout, saved, readAccounts) {
         reply.on("end", () => resolve({ status: reply.statusCode, body: JSON.parse(text) }));
       });
       req.on("error", reject);
-      req.end(action ? JSON.stringify({ action }) : undefined);
+      req.end(action ? JSON.stringify({ action, backupId }) : undefined);
     });
   let backup;
   try {
@@ -68,14 +69,15 @@ async function verifyIndependentMaintenance(checkout, saved, readAccounts) {
     const ready = await request("/status", diagnostics);
     assert.equal(ready.status, 200, ready.body.code ?? "独立容器无法读取宿主状态");
     assert.equal(ready.body.operationsReady, true);
-    const perform = async (action) => {
-      const accepted = await request("/jobs", deployment, action);
+    const perform = async (action, { backupId, headers, failure } = {}) => {
+      const accepted = await request("/jobs", deployment, action, headers, backupId);
       assert.equal(accepted.status, 202, accepted.body.code);
       await worker();
       const outcome = await request(`/jobs/${accepted.body.jobId}`, diagnostics);
       assert.equal(outcome.status, 200);
-      assert.equal(outcome.body.state, "succeeded", outcome.body.error?.code);
-      const replay = await request("/jobs", deployment, action);
+      assert.equal(outcome.body.state, failure ? "failed" : "succeeded", outcome.body.error?.code);
+      if (failure) assert.equal(outcome.body.error?.code, failure);
+      const replay = await request("/jobs", deployment, action, headers, backupId);
       assert.equal(replay.status, 200);
       assert.equal(replay.body.jobId, accepted.body.jobId);
       return outcome.body.jobId;
@@ -86,14 +88,64 @@ async function verifyIndependentMaintenance(checkout, saved, readAccounts) {
     await perform("start");
     assert.deepEqual((await request("/status", diagnostics)).body.health, { app: "healthy", database: "healthy" });
     await perform("restart");
-    backup = join(dir, "backups", await perform("backup"));
+    const backupId = await perform("backup");
+    backup = join(dir, "backups", backupId);
     execFileSync("sha256sum", ["--status", "-c", "SHA256SUMS"], { cwd: backup, stdio: "pipe" });
     assert.deepEqual(await readFile(join(backup, "deploy.env")), originalState);
+    const backups = await request("/backups", diagnostics);
+    assert.equal(backups.status, 200);
+    assert.deepEqual(backups.body.items, [{ backupId }]);
+    assert.equal((await request("/jobs", diagnostics, "rehearse-restore", {}, backupId)).status, 403);
+    assert.equal((await request("/jobs", deployment, "rehearse-restore")).status, 400);
+    const files = operationsFiles(dir);
+    await saveJson(files.recovery, { jobId: backupId, time: new Date().toISOString() });
+    try {
+      await worker();
+      await perform("verify-backup", { backupId });
+      const job = await perform("rehearse-restore", { backupId });
+      assert.equal((await request(`/jobs/${job}`, deployment)).body.backupId, backupId);
+      assert.equal((await request("/jobs", deployment, "rehearse-restore", {}, "1".repeat(64))).status, 409);
+      assert.ok(await readJson(files.recovery), "预演不得清除生产恢复标记");
+    } finally {
+      await rm(files.recovery, { force: true });
+    }
+    const interrupted = await request("/jobs", deployment, "rehearse-restore", { "Idempotency-Key": "interrupted-rehearsal-ci" }, backupId);
+    assert.equal(interrupted.status, 202);
+    const { id, actor, action, queuedAt } = await readJson(files.appRequest);
+    const rehearsalName = `deptflow-rehearsal-${saved.DEPLOY_CHECKOUT_ID.slice(0, 12)}-${id}`;
+    const db = execFileSync("docker", ["ps", "-q", "--filter", "label=com.docker.compose.service=db",
+      "--filter", `label=com.docker.compose.project=${saved.DEPLOY_PROJECT}`], { encoding: "utf8" }).trim();
+    const dbImage = execFileSync("docker", ["inspect", "--format", "{{.Image}}", db], { encoding: "utf8" }).trim();
+    const leftover = execFileSync("docker", ["run", "--detach", "--rm", "--pull=never", "--network", "none", "--name", rehearsalName,
+      "--label", `io.deptflow.checkout=${saved.DEPLOY_CHECKOUT_ID}`, "--label", `io.deptflow.rehearsal=${id}`,
+      "--entrypoint", "sleep", dbImage, "160"], { encoding: "utf8" }).trim();
+    try {
+      await saveJson(files.running, { source: "app", job: { id, actor, action, queuedAt, backupId } });
+      await worker();
+      const cancelled = await request(`/jobs/${id}`, diagnostics);
+      assert.equal(cancelled.body.error?.code, "INTERRUPTED");
+      assert.equal(execFileSync("docker", ["ps", "-aq", "--filter", `id=${leftover}`], { encoding: "utf8" }).trim(), "");
+    } finally {
+      if (execFileSync("docker", ["ps", "-aq", "--filter", `id=${leftover}`], { encoding: "utf8" }).trim())
+        execFileSync("docker", ["rm", "-f", leftover], { stdio: "pipe" });
+    }
+    const checksums = () => execFileSync("sha256sum", ["database.dump", "deploy.env", "source.sha"], { cwd: backup });
+    await writeFile(join(backup, "deploy.env"), originalState.toString().replace(
+      `DEPLOY_CHECKOUT_ID=${saved.DEPLOY_CHECKOUT_ID}`, `DEPLOY_CHECKOUT_ID=${"0".repeat(64)}`,
+    ));
+    await writeFile(join(backup, "SHA256SUMS"), checksums());
+    await perform("verify-backup", { backupId, headers: { "Idempotency-Key": "foreign-backup-ci" }, failure: "BACKUP_INVALID" });
+    await writeFile(join(backup, "deploy.env"), originalState);
+    await writeFile(join(backup, "SHA256SUMS"), checksums());
+    await appendFile(join(backup, "database.dump"), "corrupted backup fixture");
+    await perform("rehearse-restore", { backupId, headers: { "Idempotency-Key": "corrupt-backup-ci" }, failure: "BACKUP_INVALID" });
+    assert.equal(execFileSync("docker", ["ps", "-aq", "--filter", `label=io.deptflow.checkout=${saved.DEPLOY_CHECKOUT_ID}`,
+      "--filter", "label=io.deptflow.rehearsal"], { encoding: "utf8" }).trim(), "");
     assert.deepEqual(await readFile(stateFile), originalState);
     assert.equal(readAccounts(), originalAccounts);
     const upstream = await fetch(saved.APP_ORIGIN, { signal: AbortSignal.timeout(5000) });
     assert.equal(upstream.status, 200);
-    console.log("PASS 独立回环维护入口在应用和数据库停机时仍可鉴权、读状态、启动恢复、重启及创建备份");
+    console.log("PASS 独立回环入口在停机时可用，启动恢复、重启、备份校验及隔离恢复预演通过");
   } finally {
     compose("down", "--timeout", "5");
     key("revoke", "diagnostics");

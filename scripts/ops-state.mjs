@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { link, open, readdir, readFile, rename, unlink } from "node:fs/promises";
+import { link, open, readdir, readFile, rename, stat, unlink } from "node:fs/promises";
 import { createHash, createPublicKey, randomBytes, verify } from "node:crypto";
 import { dirname, join } from "node:path";
 
@@ -14,7 +14,14 @@ export const clientPattern = /^[a-f0-9]{32}\.access$/;
 export const permissionNames = ["diagnostics:read", "deploy:write"];
 export const stages = ["preflight", "pull", "migrate", "start", "health_check"];
 export const finalStates = ["succeeded", "failed", "needs_recovery"];
-export const maintenanceActions = ["start", "stop", "restart", "backup"];
+export const backupChecks = ["verify-backup", "rehearse-restore"];
+const maintenanceActions = ["start", "stop", "restart", "backup", ...backupChecks];
+
+export function validMaintenanceAction({ action, backupId }) {
+  return maintenanceActions.includes(action) && (backupChecks.includes(action)
+    ? typeof backupId === "string" && hashPattern.test(backupId)
+    : backupId === undefined);
+}
 export const hash = (value) => createHash("sha256").update(value).digest("hex");
 export const targetImage = ({ imageDigest }) => imagePrefix + imageDigest;
 
@@ -57,6 +64,7 @@ export function operationsFiles(directory) {
   const publicDirectory = join(directory, "public");
   const policy = join(directory, "policy");
   const jobs = join(publicDirectory, "jobs");
+  const backups = join(directory, "backups");
   return {
     directory, config: join(policy, "config.json"), catalog: join(policy, "releases.json"),
     signature: join(policy, "releases.sig"), key: join(policy, "release-key.pem"),
@@ -64,7 +72,7 @@ export function operationsFiles(directory) {
     request: join(directory, "inbox", "request.json"), appRequest: join(directory, "app-inbox", "request.json"),
     status: join(publicDirectory, "status.json"), recovery: join(publicDirectory, "recovery.json"), running: join(publicDirectory, "running.json"),
     jobs, job: (id) => join(jobs, `${id}.json`), phase: (id) => join(directory, "progress", `${id}.phase`),
-    backup: (id) => join(directory, "backups", id),
+    backups, backup: (id) => join(backups, id),
   };
 }
 
@@ -108,10 +116,25 @@ export async function queued(files, actorPattern = clientPattern) {
   const item = await readJson(files.request, 4096);
   if (item && (typeof item !== "object" || ![item.id, item.actor, item.queuedAt].every((value) => typeof value === "string") ||
     !hashPattern.test(item.id) || !actorPattern.test(item.actor) ||
-    (Object.hasOwn(item, "action") ? !maintenanceActions.includes(item.action) :
+    (Object.hasOwn(item, "action") ? !validMaintenanceAction(item) :
       ![item.releaseId, item.expectedCurrentReleaseId].every((value) => typeof value === "string" && idPattern.test(value))) ||
     !Number.isFinite(Date.parse(item.queuedAt)))) throw new Error("Invalid upgrade request");
   return item;
+}
+
+// The host publishes identifiers only. The ingress container cannot read backup files.
+export async function backupIds(files) {
+  const entries = await readdir(files.backups, { withFileTypes: true })
+    .catch((error) => { if (error.code === "ENOENT") return []; throw error; });
+  const ids = entries.filter((entry) => entry.isDirectory() && hashPattern.test(entry.name)).map((entry) => entry.name);
+  if (ids.length <= 512) return ids.sort();
+  const dated = [];
+  for (const id of ids) {
+    const metadata = await stat(files.backup(id)).catch((error) => { if (error.code === "ENOENT") return null; throw error; });
+    if (metadata?.isDirectory()) dated.push({ id, time: metadata.mtimeMs });
+  }
+  return dated.sort((first, second) => second.time - first.time || first.id.localeCompare(second.id))
+    .slice(0, 512).map(({ id }) => id).sort();
 }
 
 export function recentStatus(value, now = Date.now()) {
