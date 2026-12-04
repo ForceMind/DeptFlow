@@ -210,4 +210,6 @@ AI 后端第一步已接上模型列表和合成测试。草稿可直接检查�
 | 步骤 | 验收依据 | 状态 |
 | --- | --- | --- |
 | 发布固定镜像 | 匿名回读 GHCR，验证固定镜像首装和历史升级 | [发布及镜像矩阵已通过](https://github.com/ForceMind/DeptFlow/actions/runs/47260792154)。源码 `216794d3ac877a38b1e3fe177822271de5a8beec`，Linux amd64，公开摘要 `sha256:6ce2e6acb96a9b54c6acf3505402b13d69c09cbe6f19575be24dfebd06cf48f7` |
-| 固定短升级入口 | 保留公开 `0.7.0` 的账号、周报、卷、配置和回环端口。匿名拉取固定镜像，实际启用、轮换和撤销同域密钥 | 已固定发布源码和摘要，待公开入口 Actions |
+| 固定短升级入口 | 保留公开 `0.7.0` 的账号、周报、卷、配置和回环端口。匿名拉取固定镜像，实际启用、轮换和撤销同域密钥 | [公开入口及 `0.7.0 → 0.7.2` 升级通过](https://github.com/ForceMind/DeptFlow/actions/runs/47261606812) |
+
+交付安装器固定在 [jsDelivr 提交 `3162098`](https://cdn.jsdelivr.net/gh/ForceMind/DeptFlow@3162098/install-online.sh)。CDN 文件与 Git 对象回读一致，历史源码部署同样通过固定镜像升级验证。生产服务器保留现有 Cloudflare Tunnel 上游，无需开放公网端口。成功升级后在原部署目录执行 `bash scripts/maintenance-key.sh` 启用原域名下的维护接口。
