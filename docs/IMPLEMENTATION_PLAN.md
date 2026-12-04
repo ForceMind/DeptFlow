@@ -58,6 +58,8 @@
 
 首轮发布检查的 Chromium 用例在拦截网络请求后未等待回调收尾。已补齐收尾等待，原配置版本断言保留。以修正后提交的 Actions 结果作为发布依据。
 
+[镜像发布作业](https://github.com/ForceMind/DeptFlow/actions/runs/47287793163) 已发布 Linux amd64 镜像 `ghcr.io/forcemind/deptflow@sha256:444b147d421653ef111ae6351e8f6565adbeb165c9345f547a327c7ccfdef02b`，对应源码 `a158ceff47f457daf98c3e528e0b54b75c354a8c`。安装器已固定该提交和摘要，等待公开入口验收。
+
 ## 项目记忆
 
 - 项目生命周期与健康状态分开记录。计划条目引用任务，周计划历史快照保留当时的事实。
