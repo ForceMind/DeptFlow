@@ -46,11 +46,19 @@ test("管理员保存兼容服务、保留密钥和确认清除", async ({ page 
   await expect(page.getByRole("status").filter({ hasText: /版本.*3/ })).toBeVisible();
   await expect(page.getByText("密钥未设置", { exact: true })).toBeVisible();
   await expect(clear).toBeDisabled();
-  await key.fill("replacement-key-only-for-ci");
-  await save.click();
-  await expect(page.getByRole("status").filter({ hasText: /版本.*4/ })).toBeVisible();
-  await expect(key).toHaveValue("");
 
+  let captureOldList!: () => void;
+  let finishRefresh!: () => void;
+  const oldListCaptured = new Promise<void>((resolve) => { captureOldList = resolve; });
+  const refreshBlocked = new Promise<void>((resolve) => { finishRefresh = resolve; });
+  await page.route("**/api/orgs/*/ai/profiles", async (route) => {
+    const response = await route.fetch();
+    const list = await response.json() as { items: { id: string; revision: number }[] };
+    if (list.items.some((profile) => profile.id === "legacy" && profile.revision === 3)) captureOldList();
+    await refreshBlocked;
+    try { await route.fulfill({ response }); }
+    catch (error) { if (!route.request().failure()) throw error; }
+  });
   await page.route("**/api/orgs/*/ai/model-list", async (route) => {
     expect(route.request().postDataJSON()).toEqual({ profileId: "legacy", revision: 4 });
     await route.fulfill({ json: { modelIds: ["compatible-model-2", "test-only-model"], profileRevision: 4 } });
@@ -59,13 +67,23 @@ test("管理员保存兼容服务、保留密钥和确认清除", async ({ page 
     expect(route.request().postDataJSON()).toEqual({ profileId: "legacy", revision: 4, modelId: "test-only-model" });
     await route.fulfill({ json: { ok: true, modelId: "test-only-model", latencyMs: 12, profileRevision: 4 } });
   });
-  await page.getByText("管理原有单配置", { exact: true }).click();
-  await page.getByRole("region", { name: "已保存连接" }).getByRole("button", { name: /当前配置/ }).click();
-  const legacy = page.getByRole("region", { name: "连接详情" });
-  await legacy.getByRole("button", { name: "获取模型列表" }).click();
-  await legacy.getByLabel("测试模型").selectOption("test-only-model");
-  await legacy.getByRole("button", { name: "测试连接" }).click();
-  await expect(legacy.getByRole("status")).toContainText("测试通过 · test-only-model");
+  try {
+    const legacySettings = page.getByText("管理原有单配置", { exact: true });
+    await legacySettings.click();
+    await oldListCaptured;
+    await legacySettings.click();
+    await key.fill("replacement-key-only-for-ci");
+    await save.click();
+    await expect(page.getByRole("status").filter({ hasText: /版本.*4/ })).toBeVisible();
+    await expect(key).toHaveValue("");
+    await legacySettings.click();
+    await page.getByRole("region", { name: "已保存连接" }).getByRole("button", { name: /当前配置/ }).click();
+    const legacy = page.getByRole("region", { name: "连接详情" });
+    await legacy.getByRole("button", { name: "获取模型列表" }).click();
+    await legacy.getByLabel("测试模型").selectOption("test-only-model");
+    await legacy.getByRole("button", { name: "测试连接" }).click();
+    await expect(legacy.getByRole("status")).toContainText("测试通过 · test-only-model");
+  } finally { finishRefresh(); }
 });
 
 test("组织管理员可获取模型、测试、保存并分配给周报", async ({ page }) => {

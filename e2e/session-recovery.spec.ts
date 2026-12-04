@@ -24,7 +24,7 @@ for (const joining of [false, true]) {
     const retry = page.getByRole("button", { name: "重新检查" });
     await expect(retry).toBeVisible({ timeout: 18_000 });
     await retry.click();
-    await expect(page.getByRole("alert")).toContainText("暂时无法检查登录状态");
+    await expect(page.getByRole("main").getByRole("alert")).toHaveText("暂时无法检查登录状态");
     await retry.click();
     const restored = joining ? page.getByText("以 验收成员 的账号申请") : page.getByRole("button", { name: "退出" });
     await expect(restored).toBeVisible();

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { request, errorText, type Failure } from "./api";
 
-type Settings = {
+export type Settings = {
   baseUrl: string;
   model: string;
   keyConfigured: boolean;
@@ -19,11 +19,13 @@ type Update = {
   revision: number;
 };
 
-export function AiSettings({ base }: { base: string }) {
-  return <AiSettingsForm key={base} base={base} />;
+type Props = { base: string; onSaved: (settings: Settings) => void };
+
+export function AiSettings(props: Props) {
+  return <AiSettingsForm key={props.base} {...props} />;
 }
 
-function AiSettingsForm({ base }: { base: string }) {
+function AiSettingsForm({ base, onSaved }: Props) {
   const [saved, setSaved] = useState<Settings>();
   const [baseUrl, setBaseUrl] = useState("");
   const [model, setModel] = useState("");
@@ -95,6 +97,7 @@ function AiSettingsForm({ base }: { base: string }) {
       });
       if (!controller.signal.aborted) {
         apply(result);
+        onSaved(result);
         setConfirming(false);
         setNotice(
           `${clearing ? "密钥已清除" : "配置已保存"}（版本 ${result.revision}）。保存配置不会发送周报；提取前仍需在对应周报中重新授权。`,

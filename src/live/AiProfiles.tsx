@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { AiSettings } from "./AiSettings";
+import { AiSettings, type Settings } from "./AiSettings";
 import { errorText, request, type Failure } from "./api";
 
 type Profile = {
@@ -18,8 +18,7 @@ export function AiProfiles({ base, openReports, hasWorkspace }: { base: string; 
   const url = `${base}/ai`;
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [assignment, setAssignment] = useState<Assignment>();
-  const [choice, setChoice] = useState("");
-  const [modelChoice, setModelChoice] = useState("");
+  const [routeDraft, setRouteDraft] = useState<{ profileId: string; modelId: string }>();
   const [draft, setDraft] = useState<Draft>();
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [manualModel, setManualModel] = useState("");
@@ -33,36 +32,40 @@ export function AiProfiles({ base, openReports, hasWorkspace }: { base: string; 
   const [notice, setNotice] = useState("");
   const [probeResult, setProbeResult] = useState("");
   const probe = useRef<AbortController>(null);
+  const refresh = useRef<AbortController>(null);
+  const openReadOnly = useRef<Profile>(undefined);
+  const choice = routeDraft?.profileId ?? assignment?.profileId ?? "";
+  const modelChoice = routeDraft?.modelId ?? assignment?.modelId ?? "";
   const current = profiles.find((profile) => profile.id === choice);
   const editable = draft && (!draft.profile || draft.profile.source === "custom");
   const testModels = !draft ? [] : editable ? draft.modelIds : [...new Set([...draft.modelIds, ...suggestions])];
 
-  async function load(signal?: AbortSignal, keepChoice = false) {
+  async function load(keepChoice = false) {
+    refresh.current?.abort();
+    const controller = new AbortController();
+    refresh.current = controller;
+    const { signal } = controller;
     setLoading(true);
     try {
       const [list, routes] = await Promise.all([
         request<{ items: Profile[] }>(`${url}/profiles`, { signal }),
         request<{ items: Assignment[] }>(`${url}/assignments`, { signal }),
       ]);
-      if (signal?.aborted) return;
-      const next = routes.items[0];
+      if (signal.aborted) return;
       setProfiles(list.items);
-      setAssignment(next);
-      if (!keepChoice) {
-        setChoice(next?.profileId ?? "");
-        setModelChoice(next?.modelId ?? "");
-      }
+      syncReadOnly(list.items.find((profile) => profile.source !== "custom"));
+      setAssignment(routes.items[0]);
+      if (!keepChoice) setRouteDraft(undefined);
     } catch (failure) {
-      if (!signal?.aborted) setError(errorText(failure));
+      if (!signal.aborted) setError(errorText(failure));
     } finally {
-      if (!signal?.aborted) setLoading(false);
+      if (!signal.aborted) setLoading(false);
     }
   }
 
   useEffect(() => {
-    const controller = new AbortController();
-    void load(controller.signal);
-    return () => { controller.abort(); probe.current?.abort(); };
+    void load();
+    return () => { refresh.current?.abort(); probe.current?.abort(); };
   }, [url]);
 
   function cancelProbe() {
@@ -72,6 +75,7 @@ export function AiProfiles({ base, openReports, hasWorkspace }: { base: string; 
   }
 
   function edit(profile?: Profile) {
+    openReadOnly.current = profile?.source === "custom" ? undefined : profile;
     cancelProbe();
     setError("");
     setNotice("");
@@ -81,6 +85,33 @@ export function AiProfiles({ base, openReports, hasWorkspace }: { base: string; 
     setShowKey(false);
     setConfirm(undefined);
     setDraft({ profile, name: profile?.name ?? "", baseUrl: profile?.baseUrl ?? "", modelIds: profile?.modelIds ?? [], apiKey: "" });
+  }
+
+  function closeDraft() {
+    openReadOnly.current = undefined;
+    cancelProbe();
+    setDraft(undefined);
+    setConfirm(undefined);
+  }
+
+  function syncReadOnly(profile?: Profile) {
+    const displayed = openReadOnly.current;
+    if (!displayed) return;
+    if (!profile) closeDraft();
+    else if (profile.id !== displayed.id || profile.revision !== displayed.revision ||
+      profile.baseUrl !== displayed.baseUrl || profile.modelIds[0] !== displayed.modelIds[0] ||
+      profile.keyConfigured !== displayed.keyConfigured) edit(profile);
+  }
+
+  function applyLegacySettings(settings: Settings) {
+    const source = settings.source === "environment" ? "environment" : "legacy";
+    const profile: Profile = {
+      id: source, source, name: source === "legacy" ? "当前配置" : "服务器环境配置",
+      baseUrl: settings.baseUrl, modelIds: [settings.model], revision: settings.revision, keyConfigured: settings.keyConfigured,
+    };
+    setProfiles((items) => [profile, ...items.filter((item) => item.source === "custom")]);
+    syncReadOnly(profile);
+    void load(true);
   }
 
   function changeDraft(next: Draft) {
@@ -145,7 +176,7 @@ export function AiProfiles({ base, openReports, hasWorkspace }: { base: string; 
       });
       edit(profile);
       setNotice(`配置已保存（版本 ${profile.revision}）。`);
-      await load(undefined, true);
+      await load(true);
     } catch (failure) { setError(errorText(failure)); }
     finally { setSaving(false); }
   }
@@ -182,7 +213,9 @@ export function AiProfiles({ base, openReports, hasWorkspace }: { base: string; 
         method: "PUT", body: JSON.stringify({ revision: assignment.revision, profileId: choice || null, modelId: choice ? modelChoice : null }),
       });
       setAssignment(result);
+      setRouteDraft(undefined);
       setNotice(!result.profileId ? "周报 AI 提取已停用。" : result.authorized ? "功能分配已保存。" : "功能分配已保存。请在周报中重新授权。");
+      void load(true);
     } catch (failure) { setError(errorText(failure)); }
     finally { setSaving(false); }
   }
@@ -192,7 +225,7 @@ export function AiProfiles({ base, openReports, hasWorkspace }: { base: string; 
       <div className="live-heading">
         <h1>AI 配置</h1>
         <div className="live-actions">
-          <button className="live-button" disabled={loading || saving} onClick={() => { setDraft(undefined); cancelProbe(); setError(""); void load(); }}>重新加载</button>
+          <button className="live-button" disabled={loading || saving} onClick={() => { closeDraft(); setError(""); void load(); }}>重新加载</button>
           <button className="live-button live-primary" disabled={loading || saving} onClick={() => edit()}>添加配置</button>
         </div>
       </div>
@@ -210,7 +243,7 @@ export function AiProfiles({ base, openReports, hasWorkspace }: { base: string; 
           ))}
         </section>
         {draft ? <section className="live-panel live-section" aria-label="连接详情">
-          <div className="live-panel-head"><h2>{draft.profile ? draft.profile.name : "添加配置"}</h2><button className="live-button" disabled={saving} onClick={() => { cancelProbe(); setDraft(undefined); setConfirm(undefined); }}>关闭</button></div>
+          <div className="live-panel-head"><h2>{draft.profile ? draft.profile.name : "添加配置"}</h2><button className="live-button" disabled={saving} onClick={closeDraft}>关闭</button></div>
           <form className="live-form" onSubmit={saveDraft}>
             {editable && <label>配置名称<input maxLength={60} required value={draft.name} disabled={saving} onChange={(event) => setDraft({ ...draft, name: event.target.value })} /></label>}
             <label>OpenAI 兼容地址<input type="url" required value={draft.baseUrl} readOnly={!editable} disabled={saving} onChange={(event) => changeDraft({ ...draft, baseUrl: event.target.value })} placeholder="https://gateway.example.com/v1" /></label>
@@ -262,16 +295,15 @@ export function AiProfiles({ base, openReports, hasWorkspace }: { base: string; 
         <form className="live-form" onSubmit={saveRoute}>
           <label>周报使用的配置<select value={choice} disabled={saving || loading} onChange={(event) => {
             const id = event.target.value;
-            setChoice(id);
-            setModelChoice(profiles.find((profile) => profile.id === id)?.modelIds[0] ?? "");
+            setRouteDraft({ profileId: id, modelId: profiles.find((profile) => profile.id === id)?.modelIds[0] ?? "" });
           }}><option value="">停用周报 AI 提取</option>{profiles.filter((profile) => profile.keyConfigured || profile.id === choice).map((profile) => <option key={profile.id} value={profile.id} disabled={!profile.keyConfigured}>{profile.name}</option>)}</select></label>
-          <label>周报使用的模型<select value={modelChoice} disabled={saving || !current} onChange={(event) => setModelChoice(event.target.value)}><option value="">选择模型</option>{current?.modelIds.map((model) => <option key={model}>{model}</option>)}</select></label>
-          <div className="live-actions"><button className="live-button live-primary" disabled={saving || loading || Boolean(choice && (!current?.keyConfigured || !modelChoice))}>保存功能分配</button>
+          <label>周报使用的模型<select value={modelChoice} disabled={saving || loading || !current} onChange={(event) => setRouteDraft({ profileId: choice, modelId: event.target.value })}><option value="">选择模型</option>{current?.modelIds.map((model) => <option key={model}>{model}</option>)}</select></label>
+          <div className="live-actions"><button className="live-button live-primary" disabled={saving || loading || Boolean(choice && (!current?.keyConfigured || !current.modelIds.includes(modelChoice)))}>保存功能分配</button>
             {assignment.configured && !assignment.authorized && <button type="button" className="live-button" onClick={openReports}>{hasWorkspace ? "前往周报授权" : "选择周报所在工作空间"}</button>}
           </div>
         </form>
       </section>}
-      <details className="live-panel live-section" onToggle={(event) => { if (!event.currentTarget.open) void load(undefined, true); }}><summary>管理原有单配置</summary><AiSettings base={base} /></details>
+      <details className="live-panel live-section" onToggle={(event) => { if (!event.currentTarget.open) void load(true); }}><summary>管理原有单配置</summary><AiSettings base={base} onSaved={applyLegacySettings} /></details>
     </>
   );
 }
