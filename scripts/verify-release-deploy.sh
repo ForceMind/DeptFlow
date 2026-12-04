@@ -120,3 +120,66 @@ if [[ $mode != upgrade ]]; then
 fi
 node "$target/scripts/deploy-smoke.mjs" "${smoke_flags[@]}"
 "${compose[@]}" exec -T app node scripts/deploy-verify.mjs
+
+if [[ $mode == public ]]; then
+  # Exercise the path used by existing public image installs. This uses a separate
+  # checkout and database from the interrupted fresh-install fixture above.
+  previous_revision=4cf8b3135f47998144b95f05cfab75cb62a0ce5f
+  previous_image=ghcr.io/forcemind/deptflow@sha256:e3d8b2c195cce2ceb731f041ca59c00d9fff1e437cd75abfb9b483f300fe7fc2
+  next_revision=$(sed -n 's/^readonly default_revision=//p' "$RELEASE_ENTRY")
+  next_version=$(cd "$checkout" && node -p "require('./package.json').version")
+  target="$RUNNER_TEMP/deptflow-public-upgrade"
+  state="$target/.local/server/deploy.env"
+  compose=(docker compose --project-directory "$target" --env-file "$state" -f "$target/compose.yaml")
+  export APP_ORIGIN=https://deptflow-upgrade.example.test
+  bash <(cat "$RELEASE_ENTRY") --directory "$target" --revision "$previous_revision" --image "$previous_image"
+  node "$target/scripts/deploy-smoke.mjs" --https-proxy
+  [[ $("${compose[@]}" exec -T app node -p "require('./package.json').version") == 0.6.0 ]]
+  old_app=$("${compose[@]}" ps -q app)
+  [[ $(docker inspect -f '{{.Config.Image}}' "$old_app") == "$previous_image" ]]
+  old_db=$("${compose[@]}" ps -q db)
+  old_volume=$(volume_name "$old_db")
+  old_port=$(sed -n 's/^APP_PORT=//p' "$state")
+  old_state=$(sed '/^DEPLOY_RELEASE_IMAGE=/d' "$state" | LC_ALL=C sort | sha256sum)
+  old_networks=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{println .NetworkID}}{{end}}' "$old_app" | LC_ALL=C sort)
+  [[ -n $old_volume && -n $old_port && -n $old_networks ]]
+
+  docker exec -i "$old_db" psql -X -v ON_ERROR_STOP=1 -U deptflow_admin -d deptflow <<'SQL'
+WITH space AS (
+  INSERT INTO workspaces (id,organization_id,name,description,created_by,updated_by)
+  SELECT '965ca623-5b5c-4ef5-98ff-75844b229e96',organization_id,'旧版升级验收空间','升级保留这条记录',user_id,user_id
+  FROM org_members WHERE role='admin' RETURNING id,organization_id,created_by
+)
+INSERT INTO report_revisions (id,organization_id,workspace_id,week_start,author_id,author_name,version,body)
+SELECT 'd6b06fa6-7de3-4b6d-8053-60c4c0efb4fb',organization_id,id,'2026-11-30',created_by,'验收成员',1,'从 0.6.0 保留的合成周报原文' FROM space;
+SQL
+  business_snapshot() {
+    docker exec "$1" psql -XAt -v ON_ERROR_STOP=1 -U deptflow_admin -d deptflow -c \
+      "SELECT row_to_json(w)::text FROM workspaces w WHERE id='965ca623-5b5c-4ef5-98ff-75844b229e96';
+       SELECT row_to_json(r)::text FROM report_revisions r WHERE id='d6b06fa6-7de3-4b6d-8053-60c4c0efb4fb';"
+  }
+  old_data=$(database_identity "$old_db")
+  old_business=$(business_snapshot "$old_db")
+  [[ $old_business == *'从 0.6.0 保留的合成周报原文'* ]]
+
+  (cd "$target" && env -u ACCOUNT_PASSWORD bash <(cat "$RELEASE_ENTRY"))
+  updated_app=$("${compose[@]}" ps -q app)
+  updated_db=$("${compose[@]}" ps -q db)
+  image_id=$(docker inspect -f '{{.Image}}' "$updated_app")
+  digests=$(docker image inspect -f '{{range .RepoDigests}}{{println .}}{{end}}' "$image_id")
+  [[ $(docker inspect -f '{{.Config.Image}}' "$updated_app") == "$image" ]]
+  printf '%s\n' "$digests" | grep -Fxq -- "$image"
+  [[ $(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image_id") == "$next_revision" ]]
+  [[ $(git -C "$target" rev-parse HEAD) == "$next_revision" ]]
+  [[ $("${compose[@]}" exec -T app node -p "require('./package.json').version") == "$next_version" ]]
+  [[ $(sed '/^DEPLOY_RELEASE_IMAGE=/d' "$state" | LC_ALL=C sort | sha256sum) == "$old_state" ]]
+  [[ $(volume_name "$updated_db") == "$old_volume" ]]
+  [[ $(database_identity "$updated_db") == "$old_data" && $(business_snapshot "$updated_db") == "$old_business" ]]
+  [[ $(docker inspect -f '{{range .NetworkSettings.Networks}}{{println .NetworkID}}{{end}}' "$updated_app" | LC_ALL=C sort) == "$old_networks" ]]
+  [[ $(docker port "$updated_app" 3000/tcp) == "127.0.0.1:$old_port" ]]
+  [[ $(docker inspect -f '{{len .HostConfig.PortBindings}}' "$updated_db") == 0 ]]
+  curl -fsS http://127.0.0.1:3000/ | grep -Fxq neighbor-online
+  node "$target/scripts/deploy-smoke.mjs" --https-proxy
+  "${compose[@]}" exec -T app node scripts/deploy-verify.mjs
+  printf 'PASS public installer 0.6.0 -> %s: exact image, old login and business records, deployment settings, original volume, networks and loopback port\n' "$next_version"
+fi
