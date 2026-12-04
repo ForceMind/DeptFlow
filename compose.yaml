@@ -69,8 +69,14 @@ services:
       SESSION_ALLOW_INSECURE_LOOPBACK: ${SESSION_ALLOW_INSECURE_LOOPBACK:-false}
       TRUST_HTTPS_PROXY: ${TRUST_HTTPS_PROXY:-false}
       DEPTFLOW_AI_ENCRYPTION_KEY: ${DEPTFLOW_AI_ENCRYPTION_KEY:?Missing AI encryption key}
+      DEPTFLOW_OPS_INSTANCE_ID: ${DEPLOY_CHECKOUT_ID:?Missing checkout identity}
     depends_on:
       db: { condition: service_healthy }
+    volumes:
+      - ./.local/ops/policy:/run/deptflow-ops/policy:ro
+      - ./.local/ops/public:/run/deptflow-ops/public:ro
+      - ./.local/ops/progress:/run/deptflow-ops/progress:ro
+      - ./.local/ops/app-inbox:/run/deptflow-ops/app-inbox
     ports:
       - target: 3000
         published: "${APP_PORT:-0}"

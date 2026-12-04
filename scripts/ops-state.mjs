@@ -21,7 +21,7 @@ export class OpsError extends Error {
   constructor(status, code, message = code) { super(message); this.status = status; this.code = code; }
 }
 
-async function readBounded(path, limit) {
+export async function readBounded(path, limit) {
   const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const stat = await file.stat();
@@ -58,8 +58,9 @@ export function operationsFiles(directory) {
   const jobs = join(publicDirectory, "jobs");
   return {
     directory, config: join(policy, "config.json"), catalog: join(policy, "releases.json"),
-    signature: join(policy, "releases.sig"), key: join(policy, "release-key.pem"),
-    request: join(directory, "inbox", "request.json"), status: join(publicDirectory, "status.json"), recovery: join(publicDirectory, "recovery.json"),
+    signature: join(policy, "releases.sig"), key: join(policy, "release-key.pem"), maintenanceKey: join(policy, "maintenance-key.pem"),
+    request: join(directory, "inbox", "request.json"), appRequest: join(directory, "app-inbox", "request.json"),
+    status: join(publicDirectory, "status.json"), recovery: join(publicDirectory, "recovery.json"), running: join(publicDirectory, "running.json"),
     jobs, job: (id) => join(jobs, `${id}.json`), phase: (id) => join(directory, "progress", `${id}.phase`),
     backup: (id) => join(directory, "backups", id),
   };
@@ -101,11 +102,11 @@ export async function catalog(files, platform = `linux/${process.arch === "x64" 
   }).filter((release) => release.platform === platform);
 }
 
-export async function queued(files) {
+export async function queued(files, actorPattern = clientPattern) {
   const item = await readJson(files.request, 4096);
   if (item && (![item.id, item.releaseId, item.expectedCurrentReleaseId, item.actor, item.queuedAt].every((value) => typeof value === "string") ||
     !hashPattern.test(item.id) || !idPattern.test(item.releaseId) ||
-    !idPattern.test(item.expectedCurrentReleaseId) || !clientPattern.test(item.actor) ||
+    !idPattern.test(item.expectedCurrentReleaseId) || !actorPattern.test(item.actor) ||
     !Number.isFinite(Date.parse(item.queuedAt)))) throw new Error("Invalid upgrade request");
   return item;
 }
@@ -121,6 +122,7 @@ export async function readPhase(files, id) {
 }
 
 export async function savedJobs(files) {
-  const names = (await readdir(files.jobs)).filter((name) => /^[a-f0-9]{64}\.json$/.test(name));
+  const entries = await readdir(files.jobs).catch((error) => { if (error.code === "ENOENT") return []; throw error; });
+  const names = entries.filter((name) => /^[a-f0-9]{64}\.json$/.test(name));
   return (await Promise.all(names.map((name) => readJson(join(files.jobs, name), 8192)))).filter(Boolean);
 }

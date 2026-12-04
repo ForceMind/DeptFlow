@@ -1,5 +1,27 @@
 # DeptFlow 远程维护
 
+## 工作台同域维护密钥
+
+从 `0.7.2` 起，维护人可以在服务器的 DeptFlow 部署目录运行一条命令，启用原工作台 HTTPS 地址下的 `/api/maintenance/*`。现有 Cloudflare Tunnel 继续使用应用保存的回环端口。
+
+```bash
+bash scripts/maintenance-key.sh
+```
+
+命令只显示一次 `dfm_` 开头的密钥。客户端通过 `Authorization: Bearer <密钥>` 调用接口。把密钥存入调用方的凭据存储。服务器的只读挂载只提供验证公钥，请求者提供的 Bearer 会在业务应用进程内使用。运行 `bash scripts/maintenance-key.sh rotate` 轮换，用 `bash scripts/maintenance-key.sh revoke` 撤销。更换立即作用于新请求和尚未启动的同域升级，容器无需重启。
+
+| 接口 | 用途 |
+| --- | --- |
+| `GET /api/maintenance/status` | 当前构建版本与实际数据库连通性。已运行宿主执行器时附带固定运行镜像及升级任务 |
+| `GET /api/maintenance/logs` | 有限的维护任务摘要 |
+| `GET /api/maintenance/releases` | 已批准签名的固定版本 |
+| `POST /api/maintenance/upgrades` | 用 `Idempotency-Key`、`releaseId` 和 `expectedCurrentReleaseId` 请求升级 |
+| `GET /api/maintenance/upgrades/{jobId}` | 回读任务进度 |
+
+版本和数据库诊断在工作台内直接执行。固定版本升级仍通过宿主执行器和签名发布清单验收。使用同域方式时，下面的 Cloudflare 独立管理主机和 Access 策略无需配置，也无需运行 `start-ops.sh`。沿用签名发布清单、宿主执行器与 `public`、`progress`、`backups` 目录，将同域信箱 `.local/ops/app-inbox` 设为部署管理员所有、组 `1000`、模式 `2770`。宿主执行器从同域信箱校验任务签名和当前公钥，Access 信箱保持独立。诊断就绪而升级执行器尚未就绪时，升级返回 `503`。
+
+## 独立 Cloudflare Access 入口
+
 生产启用依赖已发布且包含本功能的 DeptFlow 固定镜像、既有 DeptFlow 部署、同机 Cloudflare Tunnel，以及有 Docker 本地权限的专用宿主执行器。维护服务独立启用，工作台和数据库继续使用自己的部署配置。宿主执行器使用 Node.js 22.12 以上版本及现有部署脚本的 Linux 工具，应用镜像由 Actions 构建。生产接入需要经营者配置真实域名、签名信任根和 Access 服务身份。
 
 一键升级工作台后，独立管理服务需按本手册启动。启用后，调用已配置管理主机名的 `/v1/status` 查看实例健康和运行版本，访问 `/v1/logs` 查看脱敏摘要。业务工作台里的「测试连接」用于测试单个 AI 模型。

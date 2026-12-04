@@ -135,6 +135,12 @@ else
   "${compose[@]}" run --rm -T "${bootstrap_args[@]}" bootstrap
 fi
 app_status=0
+# Mount only public verification data, sanitized state and a separate signed inbox.
+mkdir -p .local/ops
+for directory in policy public progress app-inbox; do
+  path=".local/ops/$directory"
+  [[ -d $path ]] || mkdir -m 0755 -- "$path"
+done
 ops_phase start
 "${compose[@]}" up -d --wait --wait-timeout 240 app || app_status=$?
 # Preserve the allocation even if health checks fail, so retry keeps this port.

@@ -5,6 +5,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { parseState } from "./deploy-state.mjs";
 import { catalog, config, digestPattern, finalStates, hash, imagePrefix, operationsFiles, queued, readJson, readPhase, saveJson, shaPattern, stages, targetImage, versionPattern } from "./ops-state.mjs";
+import { maintenanceActorPattern, verifyMaintenanceJob } from "./maintenance-auth.mjs";
 
 const exec = promisify(execFile);
 const defaultCheckout = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -73,9 +74,9 @@ export function dockerHost(checkout) {
   return { inspect, deploy };
 }
 
-export async function runWorker(directory, host) {
+export async function runWorker(directory, host, instance = hash(resolve(directory, "..", ".."))) {
   const files = operationsFiles(directory);
-  const settings = await config(files);
+  const app = { ...files, request: files.appRequest };
   const releases = await catalog(files).catch(() => []);
   async function observe() {
     const data = await host.inspect(releases).catch(() => ({ health: unhealthy, activeRelease: null }));
@@ -84,36 +85,73 @@ export async function runWorker(directory, host) {
     return status;
   }
 
-  const baseline = await observe();
-  const item = await queued(files);
-  if (!item) return;
-  const previous = await readJson(files.job(item.id));
-  if (previous && finalStates.includes(previous.state)) { await unlink(files.request); return; }
+  async function removeRequest(source) {
+    await unlink(source.request).catch((error) => { if (error.code !== "ENOENT") throw error; });
+  }
 
-  async function finish(state, phase, error) {
+  async function clearRequest(source, item) {
+    const pending = await queued(source, source === app ? maintenanceActorPattern : undefined).catch(() => null);
+    if (pending?.id === item.id && pending.actor === item.actor) await removeRequest(source);
+  }
+
+  async function finish(source, item, state, phase, error) {
     if (state === "needs_recovery") await saveJson(files.recovery, { jobId: item.id, time: stamp() });
     await saveJson(files.job(item.id), { ...item, state, phase, updatedAt: stamp(), ...(error ? { error } : {}) });
-    await unlink(files.request);
+    await clearRequest(source, item);
+    await unlink(files.running).catch((failure) => { if (failure.code !== "ENOENT") throw failure; });
     await observe();
   }
 
-  async function failed(code) {
+  async function failed(source, item, code) {
     const phase = (await readPhase(files, item.id)) ?? "preflight";
     const unsafe = stages.indexOf(phase) >= stages.indexOf("migrate");
-    await finish(unsafe ? "needs_recovery" : "failed", phase, unsafe ? "RECOVERY_REQUIRED" : code);
+    await finish(source, item, unsafe ? "needs_recovery" : "failed", phase, unsafe ? "RECOVERY_REQUIRED" : code);
   }
 
-  if (previous?.state === "running") return failed("INTERRUPTED");
-  if (baseline.recoveryRequired) return finish("failed", "preflight", "RECOVERY_REQUIRED");
-  if (!settings.services[item.actor]?.includes("deploy:write") || Date.now() - Date.parse(item.queuedAt) > 10 * 60_000)
-    return finish("failed", "preflight", "REQUEST_UNAVAILABLE");
-  const release = releases.find((entry) => entry.id === item.releaseId);
-  if (!release) return finish("failed", "preflight", "RELEASE_UNAVAILABLE");
-  if (baseline.activeRelease?.id !== item.expectedCurrentReleaseId)
-    return finish("failed", "preflight", "BASELINE_CHANGED");
-  if (baseline.activeRelease.imageDigest === release.imageDigest || baseline.health.database !== "healthy")
-    return finish("failed", "preflight", "DEPLOYMENT_FAILED");
+  const baseline = await observe();
+  const savedRun = await readJson(files.running);
+  if (savedRun) {
+    const source = savedRun.source === "app" ? app : files;
+    const previous = await readJson(files.job(savedRun.job.id));
+    if (!previous || !finalStates.includes(previous.state)) return failed(source, savedRun.job, "INTERRUPTED");
+    await clearRequest(source, savedRun.job);
+    await unlink(files.running);
+    return;
+  }
 
+  const access = await queued(files);
+  const source = access ? files : app;
+  let pending = access;
+  if (!pending) {
+    try { pending = await queued(app, maintenanceActorPattern); }
+    catch { await removeRequest(app); return; }
+  }
+  if (!pending) return;
+  const age = Date.now() - Date.parse(pending.queuedAt);
+  if (source === app && (pending.instance !== instance || age < 0 || age > 10 * 60_000 ||
+      !(await verifyMaintenanceJob(files, pending).catch(() => false)))) {
+    await removeRequest(app);
+    return;
+  }
+  const { id, releaseId, expectedCurrentReleaseId, actor, queuedAt } = pending;
+  const item = { id, releaseId, expectedCurrentReleaseId, actor, queuedAt };
+  const previous = await readJson(files.job(item.id));
+  if (previous && (previous.actor !== item.actor || finalStates.includes(previous.state))) { await clearRequest(source, item); return; }
+  if (previous?.state === "running") return failed(source, item, "INTERRUPTED");
+  if (baseline.recoveryRequired) return finish(source, item, "failed", "preflight", "RECOVERY_REQUIRED");
+  if (source === files) {
+    const settings = await config(files).catch(() => null);
+    if (!settings?.services[item.actor]?.includes("deploy:write") || age < 0 || age > 10 * 60_000)
+      return finish(source, item, "failed", "preflight", "REQUEST_UNAVAILABLE");
+  }
+  const release = releases.find((entry) => entry.id === item.releaseId);
+  if (!release) return finish(source, item, "failed", "preflight", "RELEASE_UNAVAILABLE");
+  if (baseline.activeRelease?.id !== item.expectedCurrentReleaseId)
+    return finish(source, item, "failed", "preflight", "BASELINE_CHANGED");
+  if (baseline.activeRelease.imageDigest === release.imageDigest || baseline.health.database !== "healthy")
+    return finish(source, item, "failed", "preflight", "DEPLOYMENT_FAILED");
+
+  await saveJson(files.running, { source: source === app ? "app" : "access", job: item });
   await saveJson(files.job(item.id), { ...item, state: "running", phase: "preflight", updatedAt: stamp() });
   try {
     await host.deploy(release, baseline.activeRelease, item);
@@ -121,8 +159,8 @@ export async function runWorker(directory, host) {
     if (after.activeRelease?.imageDigest !== release.imageDigest || after.activeRelease?.sourceSha !== release.sourceSha ||
         after.health.app !== "healthy" || after.health.database !== "healthy" || await readPhase(files, item.id) !== "health_check")
       throw new Error("Upgrade health or deployment phase was not confirmed");
-  } catch { return failed("DEPLOYMENT_FAILED"); }
-  await finish("succeeded", "health_check");
+  } catch { return failed(source, item, "DEPLOYMENT_FAILED"); }
+  await finish(source, item, "succeeded", "health_check");
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
