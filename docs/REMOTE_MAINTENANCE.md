@@ -30,7 +30,7 @@ bash scripts/maintenance-key.sh
 
 版本和数据库诊断在工作台内直接执行。固定版本升级仍通过宿主执行器和签名发布清单验收。使用同域方式时，下面的 Cloudflare 独立管理主机和 Access 策略无需配置，也无需运行 `start-ops.sh`。沿用签名发布清单、宿主执行器与 `public`、`progress`、`backups` 目录，将同域信箱 `.local/ops/app-inbox` 设为部署管理员所有、组 `1000`、模式 `2770`。宿主执行器从同域信箱校验任务签名和当前公钥，Access 信箱保持独立。诊断就绪而升级执行器尚未就绪时，升级返回 `503`。
 
-## 同域独立回环入口 · 0.7.4 候选
+## 同域独立回环入口 · 0.7.4
 
 维护监听器与业务应用、PostgreSQL 分开运行。安装和启动部署后，在部署目录以部署管理员执行 `bash scripts/start-maintenance.sh 8171`。选用空闲的回环端口。命令需要宿主已备好 Node.js 22.12 以上、systemd 和 Docker Compose，使用部署配置内的固定镜像启动监听器，并用实例专属 timer 调用宿主执行器。回环监听器的容器只读取公钥和状态并写入签名信箱。
 

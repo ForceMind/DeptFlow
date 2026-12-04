@@ -70,7 +70,7 @@
 
 [首批 Actions](https://github.com/ForceMind/DeptFlow/actions/runs/47294464182)通过源代码及现有部署回归，并在真实 Compose 应用与数据库上用独立监听进程验收停机恢复。随后将同一验收迁移到独立维护容器，补验生产 Compose 配置、公钥和状态只读挂载以及签名信箱的写入权限。
 
-[最终候选 Actions](https://github.com/ForceMind/DeptFlow/actions/runs/47296344812) 对提交 `e7932b5` 完成全量验证。真实独立维护容器能在业务应用和数据库都停止时鉴权并查询状态。启停、重启、备份校验、幂等回读以及原账号和配置的回读均通过。以模拟 Tunnel 请求头验收回环上游；生产 Tunnel 与 systemd 安装仍待实际接入核验。首批接手入口是 `scripts/start-maintenance.sh` 和[远程维护手册](REMOTE_MAINTENANCE.md#同域独立回环入口--074-候选)。0.7.4 镜像待发布。
+[最终候选 Actions](https://github.com/ForceMind/DeptFlow/actions/runs/47296344812) 对提交 `e7932b5` 完成全量验证。真实独立维护容器能在业务应用和数据库都停止时鉴权并查询状态。启停、重启、备份校验、幂等回读以及原账号和配置的回读均通过。以模拟 Tunnel 请求头验收回环上游；生产 Tunnel 与 systemd 安装仍待实际接入核验。首批接手入口是 `scripts/start-maintenance.sh` 和[远程维护手册](REMOTE_MAINTENANCE.md#同域独立回环入口--074)。
 
 ## 独立远程维护 · 备份校验与恢复预演
 
@@ -85,6 +85,8 @@
 用户确认发布 0.7.4。复用既有 GitHub Actions 将通过验收的提交构建为公开 GHCR 固定镜像。正式短入口将固定到同一镜像摘要和源码。验收以公开 0.7.3 为起点，分别验证维护关闭及双密钥启用两种状态，并核对数据、配置、卷、回环端口、网络和相邻服务；独立维护入口继续在隔离环境测试。生产升级和 Cloudflare Tunnel 路由由用户在现场接入。
 
 [0.7.4 镜像发布作业](https://github.com/ForceMind/DeptFlow/actions/runs/47301619174) 已输出固定镜像 `ghcr.io/forcemind/deptflow@sha256:00a59ee2221939fab9354781086816a6d01324e860dd43fb82668ec304bbdc81` 和对应源码 `0df2e59a9d22550c3e37c41174db0836ce4d4572`。在线安装器已固定该提交和摘要，等待公开升级验收。
+
+**0.7.4 发布验收通过。** [发布与镜像部署](https://github.com/ForceMind/DeptFlow/actions/runs/47301619174)通过。公开 GHCR 已匿名回读 Linux amd64 清单、固定摘要和 OCI 源码提交。[公开短入口验收](https://github.com/ForceMind/DeptFlow/actions/runs/47302560559/job/144939578068)用隔离环境的两套公开 0.7.3 实例完成升级和重跑，覆盖关闭维护和启用两种维护密钥的状态。验收核对了密钥权限、账号、数据、配置、回环端口、网络、卷及相邻服务，并通过隔离恢复预演。安装器固定提交 `e25157b65c5dce7d231744877042ad86dd474a49`，CDN 内容与 Git 对象一致，SHA-256 为 `8c75f3aca1905f61aeac8fd885eb10af3136b43864df5385385545fc63eb8a4d`。[服务器短命令](SERVER_DEPLOY.md#在线一键安装与更新)已更新。
 
 ## 项目记忆
 
