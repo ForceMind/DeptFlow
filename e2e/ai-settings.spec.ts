@@ -83,7 +83,10 @@ test("管理员保存兼容服务、保留密钥和确认清除", async ({ page 
     await legacy.getByLabel("测试模型").selectOption("test-only-model");
     await legacy.getByRole("button", { name: "测试连接" }).click();
     await expect(legacy.getByRole("status")).toContainText("测试通过 · test-only-model");
-  } finally { finishRefresh(); }
+  } finally {
+    finishRefresh();
+    await page.unrouteAll({ behavior: "wait" });
+  }
 });
 
 test("组织管理员可获取模型、测试、保存并分配给周报", async ({ page }) => {
