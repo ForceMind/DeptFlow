@@ -19,8 +19,9 @@ async function verifyIndependentMaintenance(checkout, saved, readAccounts) {
     execFileSync("sudo", ["chgrp", "1000", directory], { stdio: "pipe" });
     execFileSync("sudo", ["chmod", path === "app-inbox" ? "2770" : "2750", directory], { stdio: "pipe" });
   }
-  const fixtureUser = execFileSync("id", ["-un"], { encoding: "utf8" }).trim();
-  const worker = () => execFileSync("sudo", ["-u", fixtureUser, "-g", "#1000", process.execPath, "scripts/ops-worker.mjs"],
+  const groups = [...new Set([...process.getgroups(), 1000])].join(",");
+  const worker = () => execFileSync("sudo", ["setpriv", "--reuid", String(process.getuid()),
+    "--regid", String(process.getgid()), "--groups", groups, process.execPath, "scripts/ops-worker.mjs"],
     { cwd: checkout, stdio: "pipe", timeout: 160_000 });
   const key = (...args) => execFileSync("bash", ["scripts/maintenance-key.sh", ...args], { cwd: checkout, encoding: "utf8", stdio: "pipe" }).trim();
   const socket = createServer().listen(0, "127.0.0.1");
