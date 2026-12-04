@@ -27,8 +27,9 @@ export async function startMaintenanceServer(directory, { origin, port, instance
     response.once("finish", () => audit.finish(response.statusCode));
     try {
       const suppliedOrigin = request.headers.get("origin");
+      const forwardedHost = request.headers.get("x-forwarded-host");
       if (request.headers.get("host") !== configured.host ||
-          request.headers.get("x-forwarded-host") !== configured.host ||
+          (forwardedHost !== null && forwardedHost !== configured.host) ||
           request.headers.get("x-forwarded-proto") !== "https" ||
           (suppliedOrigin && suppliedOrigin !== origin))
         throw new OpsError(403, "ORIGIN_DENIED", "请通过工作台的 HTTPS 地址访问维护接口。");

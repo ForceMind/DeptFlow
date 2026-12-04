@@ -34,7 +34,7 @@ bash scripts/maintenance-key.sh
 
 维护监听器与业务应用、PostgreSQL 分开运行。安装和启动部署后，在部署目录以部署管理员执行 `bash scripts/start-maintenance.sh 8171`。选用空闲的回环端口。命令需要宿主已备好 Node.js 22.12 以上、systemd 和 Docker Compose，使用部署配置内的固定镜像启动监听器，并用实例专属 timer 调用宿主执行器。回环监听器的容器只读取公钥和状态并写入签名信箱。
 
-在现有工作台 hostname 中，将 `/api/maintenance/*` 路径转发到该监听器的 `http://127.0.0.1:8171`，并在工作台默认地址规则之前匹配。转发保留工作台的 HTTPS Host、X-Forwarded-Host 与 X-Forwarded-Proto。收到的 HTTPS 域名与转发头须匹配部署配置。使用已有密钥查询 `GET /api/maintenance/status`，执行器确认现有应用和数据库容器后会报告 `operationsReady: true`。应用与数据库停机时，该入口仍由 Tunnel 提供访问。
+在现有工作台 hostname 中，用路径正则 `^/api/maintenance/` 转发到 `http://127.0.0.1:8171`，规则排在该域名默认上游之前。监听器校验工作台 Host 与 `X-Forwarded-Proto: https`。如转发提供 `X-Forwarded-Host`，其值也须匹配。使用已有密钥查询 `GET /api/maintenance/status`，执行器确认现有应用和数据库容器后会报告 `operationsReady: true`。应用与数据库停机时，该入口仍由 Tunnel 提供访问。[Tunnel 路径匹配](https://developers.cloudflare.com/tunnel/features/locally-managed-tunnels/configuration-file/) · [Cloudflare 请求头](https://developers.cloudflare.com/fundamentals/reference/http-headers/)
 
 | 接口 | 作用 |
 | --- | --- |

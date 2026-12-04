@@ -35,10 +35,10 @@ async function verifyIndependentMaintenance(checkout, saved, readAccounts) {
     DEPLOY_MAINTENANCE_IMAGE: saved.DEPLOY_RELEASE_IMAGE || saved.DEPLOY_IMAGE };
   const compose = (...args) => execFileSync("docker", ["compose", "-f", "deploy/maintenance.compose.yaml", ...args],
     { cwd: checkout, env: composeEnv, encoding: "utf8", timeout: 45_000, stdio: "pipe" }).trim();
-  const request = (path, token, action, idempotencyKey = action + "-isolated-test") =>
+  const request = (path, token, action, extra = {}) =>
     new Promise((resolve, reject) => {
-      const headers = { Host: hostname, "X-Forwarded-Host": hostname, "X-Forwarded-Proto": "https", "Content-Type": "application/json",
-        ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(action ? { "Idempotency-Key": idempotencyKey } : {}) };
+      const headers = { Host: hostname, "X-Forwarded-Proto": "https", "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(action ? { "Idempotency-Key": action + "-isolated-test" } : {}), ...extra };
       const req = httpRequest({ host: "127.0.0.1", port, path: "/api/maintenance" + path, method: action ? "POST" : "GET",
         headers, signal: AbortSignal.timeout(5000) }, (reply) => {
         let text = "";
@@ -62,6 +62,8 @@ async function verifyIndependentMaintenance(checkout, saved, readAccounts) {
     const diagnostics = key("generate", "diagnostics");
     await worker();
     assert.equal((await request("/status")).status, 401);
+    assert.equal((await request("/status", diagnostics, undefined, { "X-Forwarded-Proto": "http" })).status, 403);
+    assert.equal((await request("/status", diagnostics, undefined, { "X-Forwarded-Host": "other.example.test" })).status, 403);
     assert.equal((await request("/jobs", diagnostics, "stop")).status, 403);
     const ready = await request("/status", diagnostics);
     assert.equal(ready.status, 200, ready.body.code ?? "独立容器无法读取宿主状态");
