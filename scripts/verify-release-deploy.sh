@@ -10,6 +10,8 @@ compose=(docker compose --project-directory "$target" --env-file "$state" -f "$t
 deploy_flags=()
 smoke_flags=(--https-proxy)
 runner_path=$PATH
+previous_image_revision=216794d3ac877a38b1e3fe177822271de5a8beec
+previous_public_image=ghcr.io/forcemind/deptflow@sha256:6ce2e6acb96a9b54c6acf3505402b13d69c09cbe6f19575be24dfebd06cf48f7
 
 export ADMIN_EMAIL=release-admin@example.test ADMIN_NAME='发布验收' ORGANIZATION_NAME='镜像验收'
 export ACCOUNT_PASSWORD
@@ -62,8 +64,150 @@ upgrade_legacy_install() {
   [[ $(docker network inspect -f '{{.Id}}' deptflow_frontend) == "$old_frontend" ]]
 }
 
+deployment_state_digest() {
+  sed -E '/^DEPLOY_RELEASE_IMAGE=/d; /^DEPTFLOW_LOGIN_IP_HEADER=none$/d' "$state" | LC_ALL=C sort | sha256sum
+}
+
+upgrade_data_digest() {
+  docker exec "$1" psql -XAt -v ON_ERROR_STOP=1 -U deptflow_admin -d "$2" -c "SELECT md5(concat_ws('|',
+    (SELECT jsonb_agg(to_jsonb(u) ORDER BY id) FROM app_users u),
+    (SELECT jsonb_agg(to_jsonb(o) ORDER BY id) FROM organizations o),
+    (SELECT jsonb_agg(to_jsonb(m) ORDER BY organization_id,user_id) FROM org_members m),
+    (SELECT jsonb_agg(to_jsonb(r) ORDER BY id) FROM report_revisions r),
+    (SELECT jsonb_agg(to_jsonb(r) ORDER BY report_id) FROM report_reviews r),
+    (SELECT jsonb_agg(to_jsonb(s) ORDER BY id) FROM report_summaries s),
+    (SELECT jsonb_agg(to_jsonb(f) ORDER BY summary_id,report_id) FROM report_summary_sources f),
+    (SELECT jsonb_agg(to_jsonb(p) ORDER BY id) FROM report_ai_policies p),
+    (SELECT jsonb_agg(to_jsonb(c) ORDER BY organization_id,revision) FROM organization_ai_settings c),
+    (SELECT jsonb_agg(to_jsonb(k) ORDER BY organization_id) FROM organization_ai_secrets k)))"
+}
+
+verify_upgrade_recovery() (
+  cd -- "$target"
+  umask 077
+  local container=$1 project env_file backup restored=deptflow_upgrade_restore
+  project=$(sed -n 's/^DEPLOY_PROJECT=//p' "$state")
+  env_file=$state
+  source scripts/deploy-ops.sh
+  mkdir -p -- "$ops_dir/backups"
+  DEPTFLOW_OPS_JOB_ID=$(openssl rand -hex 32)
+  DEPTFLOW_OPS_EXPECTED_SHA=$previous_image_revision
+  ops_save_recovery_point
+  backup="$ops_dir/backups/$DEPTFLOW_OPS_JOB_ID"
+  cmp -s "$backup/deploy.env" "$state"
+  grep -Fxq -- "$previous_image_revision" "$backup/source.sha"
+  (cd -- "$backup" && sha256sum --status -c SHA256SUMS)
+  docker exec "$container" createdb -U deptflow_admin "$restored"
+  docker exec -i "$container" pg_restore --exit-on-error -U deptflow_admin -d "$restored" < "$backup/database.dump"
+  [[ $(upgrade_data_digest "$container" "$restored") == "$(upgrade_data_digest "$container" deptflow)" ]]
+  docker exec "$container" dropdb -U deptflow_admin "$restored"
+)
+
+deploy_local_candidate() {
+  # Run the candidate's production configuration, migration and startup scripts
+  # against the historical stack. Only the image reference is local to this CI host.
+  local checkout_identity
+  checkout_identity=$(sed -n 's/^DEPLOY_CHECKOUT_ID=//p' "$state")
+  docker run --rm --user "$(id -u):$(id -g)" \
+    --mount "type=bind,src=$target/.local/server,dst=/state" \
+    -e "DEPLOY_CHECKOUT_ID=$checkout_identity" -e "DEPLOY_RELEASE_IMAGE=$image" \
+    "$image" node scripts/deploy-config.mjs
+  "${compose[@]}" up -d --wait --wait-timeout 180 db
+  "${compose[@]}" run --rm -T migrate
+  env -u ACCOUNT_PASSWORD "${compose[@]}" run --rm -T bootstrap
+  "${compose[@]}" up -d --wait --wait-timeout 240 app
+}
+
+verify_public_upgrade() (
+  local key_mode=$1 next_revision next_version installer
+  local old_app old_db old_volume old_port old_state old_networks old_data key='' public_key_hash=''
+  local step updated_app updated_db image_id digests snapshot upgraded_state=''
+  if [[ $mode == public ]]; then
+    installer=$RELEASE_ENTRY
+    next_revision=$(sed -n 's/^readonly default_revision=//p' "$installer")
+  else
+    installer="$checkout/install-online.sh"
+    next_revision=$GITHUB_SHA
+  fi
+  target="$RUNNER_TEMP/deptflow-public-upgrade-$key_mode"
+  state="$target/.local/server/deploy.env"
+  compose=(docker compose --project-directory "$target" --env-file "$state" -f "$target/compose.yaml" -f "$target/compose-owned.yaml")
+  export APP_ORIGIN="https://deptflow-upgrade-$key_mode.example.test"
+  snapshot="$RUNNER_TEMP/deptflow-upgrade-$key_mode.json"
+  bash <(cat "$installer") --directory "$target" --revision "$previous_image_revision" --image "$previous_public_image"
+  [[ $("${compose[@]}" exec -T app node -p "require('./package.json').version") == 0.7.2 ]]
+  old_app=$("${compose[@]}" ps -q app)
+  [[ $(docker inspect -f '{{.Config.Image}}' "$old_app") == "$previous_public_image" ]]
+  old_db=$("${compose[@]}" ps -q db)
+  old_volume=$(volume_name "$old_db")
+  old_port=$(sed -n 's/^APP_PORT=//p' "$state")
+  old_state=$(deployment_state_digest)
+  old_networks=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{println .NetworkID}}{{end}}' "$old_app" | LC_ALL=C sort)
+  [[ -n $old_volume && $old_port =~ ^[0-9]+$ && $old_port != 3000 && -n $old_networks ]]
+  [[ $(docker port "$old_app" 3000/tcp) == "127.0.0.1:$old_port" ]]
+  if [[ $key_mode == enabled ]]; then
+    key=$(bash "$target/scripts/maintenance-key.sh" generate)
+    printf '::add-mask::%s\n' "$key"
+    public_key_hash=$(sha256sum "$target/.local/ops/policy/maintenance-key.pem")
+  fi
+  "${compose[@]}" run --rm -T -e ACCOUNT_PASSWORD bootstrap node scripts/account.mjs bootstrap \
+    --email release-foreign-admin@example.test --name '隔离验收管理员' --organization '隔离验收组织'
+  DEPTFLOW_UPGRADE_KEY="$key" node "$checkout/scripts/verify-upgrade-data.mjs" seed "$state" "$snapshot" 0.7.2
+  old_data=$(upgrade_data_digest "$old_db" deptflow)
+  [[ $old_data =~ ^[0-9a-f]{32}$ ]]
+  verify_upgrade_recovery "$old_db"
+
+  if [[ $mode == candidate ]]; then
+    git -C "$target" fetch --no-tags "$checkout" "$next_revision"
+    git -C "$target" checkout --detach "$next_revision"
+  fi
+  for step in upgrade repeat; do
+    if [[ $mode == candidate ]]; then
+      deploy_local_candidate
+    else
+      (cd -- "$target" && env -u ACCOUNT_PASSWORD bash <(cat "$installer"))
+    fi
+    updated_app=$("${compose[@]}" ps -q app)
+    updated_db=$("${compose[@]}" ps -q db)
+    image_id=$(docker inspect -f '{{.Image}}' "$updated_app")
+    [[ $(docker inspect -f '{{.Config.Image}}' "$updated_app") == "$image" ]]
+    [[ $(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image_id") == "$next_revision" ]]
+    if [[ $mode == public ]]; then
+      digests=$(docker image inspect -f '{{range .RepoDigests}}{{println .}}{{end}}' "$image_id")
+      printf '%s\n' "$digests" | grep -Fxq -- "$image"
+    fi
+    [[ $(git -C "$target" rev-parse HEAD) == "$next_revision" ]]
+    next_version=$(cd -- "$target" && node -p "require('./package.json').version")
+    [[ $("${compose[@]}" exec -T app node -p "require('./package.json').version") == "$next_version" ]]
+    [[ $(deployment_state_digest) == "$old_state" ]]
+    grep -Fxq "DEPLOY_RELEASE_IMAGE=$image" "$state"
+    if [[ $next_revision != "$previous_image_revision" ]]; then grep -Fxq 'DEPTFLOW_LOGIN_IP_HEADER=none' "$state"; fi
+    [[ -z $upgraded_state || $(sha256sum "$state") == "$upgraded_state" ]]
+    upgraded_state=$(sha256sum "$state")
+    [[ $(volume_name "$updated_db") == "$old_volume" ]]
+    [[ $(upgrade_data_digest "$updated_db" deptflow) == "$old_data" ]]
+    [[ $(docker inspect -f '{{range .NetworkSettings.Networks}}{{println .NetworkID}}{{end}}' "$updated_app" | LC_ALL=C sort) == "$old_networks" ]]
+    [[ $(docker port "$updated_app" 3000/tcp) == "127.0.0.1:$old_port" ]]
+    [[ $(docker inspect -f '{{len .HostConfig.PortBindings}}' "$updated_db") == 0 ]]
+    [[ $(docker inspect -f '{{.State.Running}}' "$neighbor") == true ]]
+    curl -fsS http://127.0.0.1:3000/ | grep -Fxq neighbor-online
+    if [[ $key_mode == enabled ]]; then
+      [[ $(sha256sum "$target/.local/ops/policy/maintenance-key.pem") == "$public_key_hash" ]]
+    else
+      [[ ! -e $target/.local/ops/policy/maintenance-key.pem ]]
+    fi
+    DEPTFLOW_UPGRADE_KEY="$key" node "$checkout/scripts/verify-upgrade-data.mjs" "$step" "$state" "$snapshot" "$next_version"
+  done
+  "${compose[@]}" exec -T app node scripts/deploy-verify.mjs
+  printf 'PASS %s upgrade 0.7.2 -> %s and repeat with maintenance %s: two tenants, report history, AI policy, recovery, volume, networks and loopback\n' \
+    "$mode" "$next_version" "$key_mode"
+)
+
 if [[ $mode == upgrade ]]; then
   prepare_legacy_upgrade "$GITHUB_SHA"
+elif [[ $mode == candidate ]]; then
+  [[ ${GITHUB_ACTIONS:-} == true && $image == "deptflow-upgrade-candidate:$GITHUB_SHA" ]]
+  neighbor=${NEIGHBOR_CONTAINER:?}
 else
   export APP_ORIGIN=https://deptflow-release.example.test
   neighbor=$(docker run -d -p 127.0.0.1:3000:3000 node:22-bookworm-slim node -e \
@@ -97,6 +241,10 @@ export PATH="$RUNNER_TEMP/deptflow-docker-guard:$PATH"
 
 if [[ $mode == upgrade ]]; then
   upgrade_legacy_install
+elif [[ $mode == candidate ]]; then
+  verify_public_upgrade disabled
+  verify_public_upgrade enabled
+  exit 0
 elif [[ $mode == public ]]; then
   first_log="$RUNNER_TEMP/deptflow-interrupted-install.log"
   if ACCOUNT_PASSWORD=short DEPTFLOW_TEST_FAIL_DIGEST_PULL=1 bash <(cat "$RELEASE_ENTRY") \
@@ -139,68 +287,9 @@ node "$target/scripts/deploy-smoke.mjs" "${smoke_flags[@]}"
 "${compose[@]}" exec -T app node scripts/deploy-verify.mjs
 
 if [[ $mode == public ]]; then
-  # Exercise the path used by existing public image installs. This uses a separate
-  # checkout and database from the interrupted fresh-install fixture above.
-  previous_version=0.7.0
-  previous_revision=aa4a433a6a6be4f82f7f6f4450d820f298dd7f32
-  previous_image=ghcr.io/forcemind/deptflow@sha256:faa71278e1dcc97485709e5601db1bbe7817b10b137e1aa8d6f573b2893c80b0
+  verify_public_upgrade disabled
+  verify_public_upgrade enabled
   next_revision=$(sed -n 's/^readonly default_revision=//p' "$RELEASE_ENTRY")
-  next_version=$(cd "$checkout" && node -p "require('./package.json').version")
-  target="$RUNNER_TEMP/deptflow-public-upgrade"
-  state="$target/.local/server/deploy.env"
-  compose=(docker compose --project-directory "$target" --env-file "$state" -f "$target/compose.yaml")
-  export APP_ORIGIN=https://deptflow-upgrade.example.test
-  bash <(cat "$RELEASE_ENTRY") --directory "$target" --revision "$previous_revision" --image "$previous_image"
-  node "$target/scripts/deploy-smoke.mjs" --https-proxy
-  [[ $("${compose[@]}" exec -T app node -p "require('./package.json').version") == "$previous_version" ]]
-  old_app=$("${compose[@]}" ps -q app)
-  [[ $(docker inspect -f '{{.Config.Image}}' "$old_app") == "$previous_image" ]]
-  old_db=$("${compose[@]}" ps -q db)
-  old_volume=$(volume_name "$old_db")
-  old_port=$(sed -n 's/^APP_PORT=//p' "$state")
-  old_state=$(sed '/^DEPLOY_RELEASE_IMAGE=/d' "$state" | LC_ALL=C sort | sha256sum)
-  old_networks=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{println .NetworkID}}{{end}}' "$old_app" | LC_ALL=C sort)
-  [[ -n $old_volume && -n $old_port && -n $old_networks ]]
-
-  docker exec -i "$old_db" psql -X -v ON_ERROR_STOP=1 -U deptflow_admin -d deptflow <<'SQL'
-WITH space AS (
-  INSERT INTO workspaces (id,organization_id,name,description,created_by,updated_by)
-  SELECT '965ca623-5b5c-4ef5-98ff-75844b229e96',organization_id,'旧版升级验收空间','升级保留这条记录',user_id,user_id
-  FROM org_members WHERE role='admin' RETURNING id,organization_id,created_by
-)
-INSERT INTO report_revisions (id,organization_id,workspace_id,week_start,author_id,author_name,version,body)
-SELECT 'd6b06fa6-7de3-4b6d-8053-60c4c0efb4fb',organization_id,id,'2026-11-30',created_by,'验收成员',1,'旧版升级验收合成周报原文' FROM space;
-SQL
-  business_snapshot() {
-    docker exec "$1" psql -XAt -v ON_ERROR_STOP=1 -U deptflow_admin -d deptflow -c \
-      "SELECT row_to_json(w)::text FROM workspaces w WHERE id='965ca623-5b5c-4ef5-98ff-75844b229e96';
-       SELECT row_to_json(r)::text FROM report_revisions r WHERE id='d6b06fa6-7de3-4b6d-8053-60c4c0efb4fb';"
-  }
-  old_data=$(database_identity "$old_db")
-  old_business=$(business_snapshot "$old_db")
-  [[ $old_business == *'旧版升级验收合成周报原文'* ]]
-
-  (cd "$target" && env -u ACCOUNT_PASSWORD bash <(cat "$RELEASE_ENTRY"))
-  updated_app=$("${compose[@]}" ps -q app)
-  updated_db=$("${compose[@]}" ps -q db)
-  image_id=$(docker inspect -f '{{.Image}}' "$updated_app")
-  digests=$(docker image inspect -f '{{range .RepoDigests}}{{println .}}{{end}}' "$image_id")
-  [[ $(docker inspect -f '{{.Config.Image}}' "$updated_app") == "$image" ]]
-  printf '%s\n' "$digests" | grep -Fxq -- "$image"
-  [[ $(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image_id") == "$next_revision" ]]
-  [[ $(git -C "$target" rev-parse HEAD) == "$next_revision" ]]
-  [[ $("${compose[@]}" exec -T app node -p "require('./package.json').version") == "$next_version" ]]
-  [[ $(sed '/^DEPLOY_RELEASE_IMAGE=/d' "$state" | LC_ALL=C sort | sha256sum) == "$old_state" ]]
-  [[ $(volume_name "$updated_db") == "$old_volume" ]]
-  [[ $(database_identity "$updated_db") == "$old_data" && $(business_snapshot "$updated_db") == "$old_business" ]]
-  [[ $(docker inspect -f '{{range .NetworkSettings.Networks}}{{println .NetworkID}}{{end}}' "$updated_app" | LC_ALL=C sort) == "$old_networks" ]]
-  [[ $(docker port "$updated_app" 3000/tcp) == "127.0.0.1:$old_port" ]]
-  [[ $(docker inspect -f '{{len .HostConfig.PortBindings}}' "$updated_db") == 0 ]]
-  curl -fsS http://127.0.0.1:3000/ | grep -Fxq neighbor-online
-  node "$target/scripts/deploy-smoke.mjs" --https-proxy
-  "${compose[@]}" exec -T app node scripts/deploy-verify.mjs
-  printf 'PASS public installer %s -> %s: exact image, old login and business records, deployment settings, original volume, networks and loopback port\n' "$previous_version" "$next_version"
-
   # The other public fixtures were checked while the neighboring service occupied
   # port 3000. Free only that disposable container for the historical fixture.
   docker rm -f "$neighbor" >/dev/null

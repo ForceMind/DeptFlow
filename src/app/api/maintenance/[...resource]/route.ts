@@ -1,8 +1,8 @@
-import { OpsError, sameDomainOperation } from "../../../../../scripts/same-domain-ops.mjs";
+import { beginMaintenanceAudit, OpsError, sameDomainOperation } from "../../../../../scripts/same-domain-ops.mjs";
 import metadata from "../../../../../package.json";
 import { insecureLoopbackAllowed } from "../../../../server/auth";
 import { pool } from "../../../../server/db";
-import { errorResponse, HttpError, json, readJson } from "../../../../server/http";
+import { HttpError, json, readJson } from "../../../../server/http";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -23,6 +23,8 @@ function guardTransport(request: Request) {
 }
 
 async function handle(request: Request): Promise<Response> {
+  const audit = beginMaintenanceAudit(request);
+  let response: Response;
   try {
     guardTransport(request);
     const result = await sameDomainOperation(
@@ -34,12 +36,17 @@ async function handle(request: Request): Promise<Response> {
         const database = await pool().query("SELECT 1").then(() => "healthy", () => "unavailable");
         return { version: metadata.version, health: { app: "healthy", database } };
       },
+      audit.authorized,
     );
-    return json(result.value, result.status);
+    response = json(result.value, result.status);
   } catch (error) {
-    if (error instanceof OpsError) return json({ error: error.message, code: error.code }, error.status);
-    return errorResponse(error);
+    if (error instanceof OpsError || error instanceof HttpError)
+      response = json({ error: error.message, ...(error.code ? { code: error.code } : {}) }, error.status);
+    else response = json({ error: "服务暂时不可用，请稍后重试。", requestId: audit.requestId }, 503);
   }
+  response.headers.set("X-Request-Id", audit.requestId);
+  audit.finish(response.status);
+  return response;
 }
 
 export const GET = handle;

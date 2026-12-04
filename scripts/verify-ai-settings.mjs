@@ -88,6 +88,14 @@ export async function verifyAiSettings(
   const alternate = await object(a, "POST", profiles, { ...draft, name: "周报备用网关", apiKey: key + "-backup" }, 201);
   await request(b, "PATCH", "/api/orgs/" + foreign + "/ai/profiles/" + named.id, { revision: 1, name: "异组织" }, 404);
   await request(b, "POST", "/api/orgs/" + foreign + "/ai/model-list", { profileId: named.id, revision: 1 }, 404);
+  const modelTest = "/api/orgs/" + oa + "/ai/model-test";
+  const testInput = { profileId: named.id, revision: named.revision, modelId: "model-alpha" };
+  await request(editor, "POST", modelTest, testInput, 403);
+  await request(b, "POST", "/api/orgs/" + foreign + "/ai/model-test", testInput, 404);
+  await request(a, "POST", modelTest, { ...testInput, revision: 0 }, 409);
+  for (const baseUrl of ["http://gateway.example.test/v1", "https://127.0.0.1/v1"]) {
+    await request(a, "POST", modelTest, { baseUrl, apiKey: key, modelId: testInput.modelId }, 400);
+  }
   await request(a, "PUT", assign, { revision: 0, profileId: named.id, modelId: "unknown-model" }, 422);
   const route = { revision: 0, profileId: named.id, modelId: "model-alpha" };
   const routed = await object(a, "PUT", assign, route);

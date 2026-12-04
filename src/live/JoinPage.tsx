@@ -3,6 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import "./live.css";
 import { errorText, request, type Failure } from "./api";
+import { SessionCheckNotice, useSessionCheck } from "./SessionCheck";
 
 const tokenFormat = /^[A-Za-z0-9_-]{43}$/;
 type Session = { user: { name: string } };
@@ -15,23 +16,19 @@ export function JoinPage({ activate = false }: { activate?: boolean }) {
   const [status, setStatus] = useState<Receipt>();
   const [session, setSession] = useState<Session>();
   const [existing, setExisting] = useState(false);
-  const [checking, setChecking] = useState(!activate);
+  const sessionCheck = useSessionCheck<Session>((value) => {
+    setSession(value);
+    setExisting(true);
+  }, !activate);
   const [busy, setBusy] = useState(false);
   const [activated, setActivated] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
-    const controller = new AbortController();
     const fragment = window.location.hash.slice(1);
     if (tokenFormat.test(fragment)) setToken(fragment);
-    if (!activate) {
-      if (fragment.startsWith("receipt=") && tokenFormat.test(fragment.slice(8))) setReceipt(fragment.slice(8));
-      void request<Session>("/api/session", { signal: controller.signal })
-        .then((result) => { if (!controller.signal.aborted) { setSession(result); setExisting(true); } })
-        .catch(() => {})
-        .finally(() => { if (!controller.signal.aborted) setChecking(false); });
-    }
-    return () => controller.abort();
+    if (!activate && fragment.startsWith("receipt=") && tokenFormat.test(fragment.slice(8)))
+      setReceipt(fragment.slice(8));
   }, [activate]);
 
   useEffect(() => {
@@ -141,7 +138,7 @@ export function JoinPage({ activate = false }: { activate?: boolean }) {
         </> : <>
           {showApplication ? <>
             <p>组织 · {organization}</p>
-            {checking ? <p role="status">正在检查登录状态…</p> : <>
+            {sessionCheck.state !== "ready" ? <SessionCheckNotice {...sessionCheck} /> : <>
               {!session && <div className="live-actions">
                 <button className="live-button" type="button" aria-pressed={!existing} disabled={busy} onClick={() => { setError(""); setExisting(false); }}>我是新成员</button>
                 <button className="live-button" type="button" aria-pressed={existing} disabled={busy} onClick={() => { setError(""); setExisting(true); }}>我已有账号</button>

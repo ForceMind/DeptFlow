@@ -58,7 +58,8 @@ export function operationsFiles(directory) {
   const jobs = join(publicDirectory, "jobs");
   return {
     directory, config: join(policy, "config.json"), catalog: join(policy, "releases.json"),
-    signature: join(policy, "releases.sig"), key: join(policy, "release-key.pem"), maintenanceKey: join(policy, "maintenance-key.pem"),
+    signature: join(policy, "releases.sig"), key: join(policy, "release-key.pem"),
+    maintenanceKey: join(policy, "maintenance-key.pem"), diagnosticsKey: join(policy, "diagnostics-key.pem"),
     request: join(directory, "inbox", "request.json"), appRequest: join(directory, "app-inbox", "request.json"),
     status: join(publicDirectory, "status.json"), recovery: join(publicDirectory, "recovery.json"), running: join(publicDirectory, "running.json"),
     jobs, job: (id) => join(jobs, `${id}.json`), phase: (id) => join(directory, "progress", `${id}.phase`),

@@ -128,7 +128,7 @@ export async function runWorker(directory, host, instance = hash(resolve(directo
   }
   if (!pending) return;
   const age = Date.now() - Date.parse(pending.queuedAt);
-  if (source === app && (pending.instance !== instance || age < 0 || age > 10 * 60_000 ||
+  if (source === app && (pending.instance !== instance || age < 0 ||
       !(await verifyMaintenanceJob(files, pending).catch(() => false)))) {
     await removeRequest(app);
     return;
@@ -138,6 +138,8 @@ export async function runWorker(directory, host, instance = hash(resolve(directo
   const previous = await readJson(files.job(item.id));
   if (previous && (previous.actor !== item.actor || finalStates.includes(previous.state))) { await clearRequest(source, item); return; }
   if (previous?.state === "running") return failed(source, item, "INTERRUPTED");
+  if (source === app && age > 10 * 60_000)
+    return finish(source, item, "failed", "preflight", "REQUEST_UNAVAILABLE");
   if (baseline.recoveryRequired) return finish(source, item, "failed", "preflight", "RECOVERY_REQUIRED");
   if (source === files) {
     const settings = await config(files).catch(() => null);

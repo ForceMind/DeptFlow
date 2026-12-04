@@ -4,6 +4,7 @@ import { HttpError, readJson } from "../http";
 import { normalizeBaseUrl, publicHttpsRequest } from "./ai-egress";
 import { resolvedAiSettings } from "./ai-settings";
 import { aiProfileReference, profileKey, storedAiProfile } from "./ai-profiles";
+import { parseExtractedItems, reportExtractionPayload } from "./report-analysis-provider";
 import { orgRole } from "./service";
 
 const baseUrlField = z.string().trim().min(1).max(2048);
@@ -14,9 +15,8 @@ const draft = { baseUrl: baseUrlField, apiKey: keyField };
 const modelListInput = z.union([z.object(draft).strict(), z.object(reference).strict()]);
 const modelTestInput = z.union([z.object({ ...draft, modelId: modelField }).strict(), z.object({ ...reference, modelId: modelField }).strict()]);
 const modelsResponse = z.object({ data: z.array(z.object({ id: modelField })) });
-const testResponse = z.object({ choices: z.array(z.object({ message: z.object({ content: z.string() }) })).min(1) });
-const syntheticPrompt = '只输出这个 JSON：{"items":[{"summary":"连接测试","evidence":"DeptFlow synthetic test"}]}';
-const syntheticResult = z.object({ items: z.array(z.object({ summary: z.string().trim().min(1), evidence: z.literal("DeptFlow synthetic test") })).length(1) });
+const syntheticReport = "DeptFlow synthetic test：已完成模拟发布检查。";
+const syntheticInstruction = "这段原文只有一条工作记录。请返回一条结果，逐字摘录完整原文作为证据。";
 type ProbeAction = "model-list" | "model-test";
 const activeProbes = new Set<string>();
 
@@ -62,16 +62,16 @@ export async function aiProbe(request: Request, actor: string, org: string, acti
     const result = modelId === null
       ? await transport(new URL(`${destination.baseUrl}/models`), { ...options, method: "GET" })
       : await transport(new URL(`${destination.baseUrl}/chat/completions`), { ...options, method: "POST",
-        body: JSON.stringify({ model: modelId, store: false, response_format: { type: "json_object" }, messages: [{ role: "user", content: syntheticPrompt }] }),
+        body: JSON.stringify(reportExtractionPayload(syntheticReport, modelId, syntheticInstruction)),
       });
     if (!result.ok) throw upstreamError(action, result.status);
-    const supplied: unknown = await result.json();
     if (modelId === null) {
-      const { data } = modelsResponse.parse(supplied);
+      const { data } = modelsResponse.parse(await result.json());
       const modelIds = [...new Set(data.map(({ id }) => id).filter((id) => !id.includes(destination.key)))].slice(0, 500);
       return { modelIds, profileRevision: destination.profileRevision };
     }
-    syntheticResult.parse(JSON.parse(testResponse.parse(supplied).choices[0].message.content));
+    const items = await parseExtractedItems(result, syntheticReport);
+    if (items.length !== 1 || items[0].evidence !== syntheticReport) throw new Error("missing synthetic report item");
     return { ok: true, modelId, latencyMs: Math.round(performance.now() - started), profileRevision: destination.profileRevision };
   } catch (error) {
     if (error instanceof HttpError) throw error;

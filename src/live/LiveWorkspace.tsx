@@ -15,6 +15,7 @@ import { WeeklyReports } from "./WeeklyReports";
 import { Dashboard, type SpaceLink } from "./Dashboard";
 import { AiProfiles } from "./AiProfiles";
 import { JoinApprovals } from "./JoinApprovals";
+import { SessionCheckNotice, useSessionCheck } from "./SessionCheck";
 import { request, errorText, type Failure } from "./api";
 
 type Org = { id: string; name: string; role: "admin" | "member" };
@@ -45,7 +46,6 @@ const statuses = ["待开始", "进行中", "已完成"];
 
 export default function LiveWorkspace({ version }: { version: string }) {
   const [session, setSession] = useState<Session | null>(null);
-  const [checking, setChecking] = useState(true);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [orgId, setOrgId] = useState("");
@@ -134,22 +134,7 @@ export default function LiveWorkspace({ version }: { version: string }) {
     setDrawerOpen(false);
     requestAnimationFrame(() => openNav.current?.focus());
   }
-  useEffect(() => {
-    let active = true;
-    request<Session>("/api/session")
-      .then((result) => {
-        if (active) applySession(result);
-      })
-      .catch((e: Failure) => {
-        if (active && e.status !== 401) handleError(e);
-      })
-      .finally(() => {
-        if (active) setChecking(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+  const sessionCheck = useSessionCheck(applySession);
   useEffect(() => {
     if (!session || !collection) {
       setItems([]);
@@ -384,10 +369,10 @@ export default function LiveWorkspace({ version }: { version: string }) {
       setBusy(false);
     }
   }
-  if (checking)
+  if (sessionCheck.state !== "ready")
     return (
       <main className="live-login">
-        <p role="status">正在检查登录状态…</p>
+        <section className="live-login-card"><SessionCheckNotice {...sessionCheck} /></section>
       </main>
     );
   if (!session)

@@ -76,7 +76,7 @@ jobs:
           test "$restored_history" = "$original_history"
   server-deployment:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -190,6 +190,13 @@ jobs:
           [[ "$(sed -n 's/^APP_PORT=//p' "$state")" == "$saved_port" ]]
           [[ "$(grep '^DEPTFLOW_AI_ENCRYPTION_KEY=' "$state" | sha256sum)" == "$secret_digest" ]]
           docker compose --env-file .local/server/deploy.env exec -T app node scripts/deploy-verify.mjs
+      - name: Upgrade the public 0.7.2 stacks to the current commit and repeat
+        if: matrix.mode == 'https-proxy' && (github.ref == 'refs/heads/dev' || github.base_ref == 'dev')
+        run: |
+          candidate="deptflow-upgrade-candidate:$GITHUB_SHA"
+          docker build --platform linux/amd64 --tag "$candidate" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" .
+          bash scripts/verify-release-deploy.sh candidate "$candidate"
 
   publish-image:
     if: github.repository == 'ForceMind/DeptFlow' && github.event_name == 'push' && github.ref == 'refs/heads/dev' && contains(github.event.head_commit.message, '[publish image]')
@@ -255,7 +262,7 @@ jobs:
     if: github.repository == 'ForceMind/DeptFlow' && github.event_name == 'push' && github.ref == 'refs/heads/dev' && contains(github.event.head_commit.message, '[verify public image]')
     needs: [verify, server-deployment]
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:

@@ -65,28 +65,81 @@ assert.equal(/; Secure(?:;|$)/.test(login.headers.get("set-cookie")), proxy);
 assert.equal((await request("GET", undefined, cookie)).status, 200);
 if (process.env.GITHUB_ACTIONS === "true" && proxy) {
   const cwd = fileURLToPath(new URL("../", import.meta.url));
-  const key = (operation) => execFileSync("bash", ["scripts/maintenance-key.sh", operation], { cwd, encoding: "utf8", stdio: "pipe" }).trim();
-  const status = (token, headers = {}) => request("GET", undefined, cookie, origin,
-    { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...headers }, "/api/maintenance/status");
-  assert.equal((await status()).status, 404);
+  const key = (operation, scope = []) => execFileSync("bash", ["scripts/maintenance-key.sh", operation, ...scope],
+    { cwd, encoding: "utf8", stdio: "pipe" }).trim();
+  const diagnosticsKey = (operation) => key(operation, ["diagnostics"]);
+  const maintenance = (method, path, token, headers = {}, body) => request(method, body, undefined, origin,
+    { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...headers }, `/api/maintenance${path}`);
+  const status = (token, headers) => maintenance("GET", "/status", token, headers);
+  const disabled = await status();
+  assert.equal(disabled.status, 404);
   try {
+    const diagnostics = diagnosticsKey("generate");
+    assert.ok(/^dfd_[A-Za-z0-9_-]{64}$/.test(diagnostics), "诊断密钥使用 dfd_ 格式");
+    assert.equal((await status(diagnostics)).status, 200);
+    assert.equal((await maintenance("GET", "/logs", diagnostics)).status, 200);
+    const blocked = await maintenance("POST", "/upgrades?sensitive-query", diagnostics,
+      { "Idempotency-Key": "sensitive-idempotency", "Content-Type": "text/plain" }, { sensitive: "sensitive-body" });
+    assert.equal(blocked.status, 403);
+    assert.equal((await blocked.json()).code, "MAINTENANCE_DEPLOY_REQUIRED");
+    await assert.rejects(readFile(new URL("../.local/ops/app-inbox/request.json", import.meta.url)), { code: "ENOENT" });
+
     const initial = key("generate");
-    assert.match(initial, /^dfm_[A-Za-z0-9_-]{64}$/);
+    assert.ok(/^dfm_[A-Za-z0-9_-]{64}$/.test(initial), "原部署命令沿用 dfm_ 格式");
     assert.equal((await status()).status, 401);
-    assert.equal((await status(initial, { "X-Forwarded-Proto": "http" })).status, 403);
+    const transportDenied = await status(initial, { "X-Forwarded-Proto": "http" });
+    assert.equal(transportDenied.status, 403);
     const connected = await status(initial);
     assert.equal(connected.status, 200);
     assert.match(connected.headers.get("cache-control"), /no-store/);
     const health = await connected.json();
     assert.equal(health.health.database, "healthy");
     assert.equal(health.upgradeWorkerReady, false);
+    const unavailable = await maintenance("POST", "/upgrades", initial,
+      { "Idempotency-Key": "sensitive-idempotency" }, { releaseId: "sensitive-release", expectedCurrentReleaseId: "fixture" });
+    assert.equal(unavailable.status, 503);
+
+    const rotatedDiagnostics = diagnosticsKey("rotate");
+    assert.equal((await status(diagnostics)).status, 401);
+    assert.equal((await status(rotatedDiagnostics)).status, 200);
+    assert.equal((await status(initial)).status, 200);
     const rotated = key("rotate");
     assert.equal((await status(initial)).status, 401);
     assert.equal((await status(rotated)).status, 200);
+    assert.equal((await status(rotatedDiagnostics)).status, 200);
+    diagnosticsKey("revoke");
+    assert.equal((await status(rotatedDiagnostics)).status, 401);
+    assert.equal((await status(rotated)).status, 200);
+    const remainingDiagnostics = diagnosticsKey("generate");
     key("revoke");
+    assert.equal((await status(rotated)).status, 401);
+    assert.equal((await status(remainingDiagnostics)).status, 200);
+    diagnosticsKey("revoke");
     assert.equal((await status(rotated)).status, 404);
-    console.log("PASS 同域维护接口在真实回环容器中关闭、校验、无重启轮换和撤销");
-  } finally { key("revoke"); }
+
+    const output = execFileSync("docker", ["compose", "--env-file", ".local/server/deploy.env", "logs", "--no-color", "--no-log-prefix", "app"],
+      { cwd, encoding: "utf8", stdio: "pipe" });
+    const records = output.split("\n").filter((line) => line.startsWith('{"event":"maintenance_request"')).map((line) => JSON.parse(line));
+    for (const [response, route, method, verified] of [
+      [disabled, "/status", "GET", false], [transportDenied, "/status", "GET", false], [connected, "/status", "GET", true],
+      [blocked, "/upgrades", "POST", true], [unavailable, "/upgrades", "POST", true],
+    ]) {
+      const record = records.find((entry) => entry.requestId === response.headers.get("x-request-id"));
+      assert.ok(record, `维护审计缺少 ${method} ${route} ${response.status}`);
+      assert.equal(record.status, response.status);
+      assert.equal(record.route, route);
+      assert.equal(record.method, method);
+      if (verified) assert.match(record.actor, /^key-[a-f0-9]{32}$/);
+      else assert.equal(record.actor, null);
+    }
+    const auditOutput = JSON.stringify(records);
+    assert.ok([diagnostics, initial, rotated, rotatedDiagnostics, remainingDiagnostics, "sensitive-", upstream]
+      .every((value) => !auditOutput.includes(value)), "维护审计只保留允许的字段");
+    console.log("PASS 真实容器同域双密钥关闭、隔离、轮换、撤销和脱敏审计");
+  } finally {
+    diagnosticsKey("revoke");
+    key("revoke");
+  }
 }
 assert.equal((await request("DELETE", undefined, cookie)).status, 200);
 assert.equal((await request("GET", undefined, cookie)).status, 401);

@@ -67,6 +67,8 @@ async function requestUpgrade(files, options) {
     await saveJson(files.request, signJob ? { ...signedItem, proof: signJob(signedItem) } : signedItem, { exclusive: true });
   } catch (error) {
     if (error.code !== "EEXIST") throw error;
+    const known = await details(files, id, actorPattern);
+    if (known) return original(known);
     const existing = await queued(files, actorPattern);
     return existing?.id === id ? original(existing) : conflict(existing);
   }

@@ -2,21 +2,31 @@
 
 ## 工作台同域维护密钥
 
-从 `0.7.2` 起，维护人可以在服务器的 DeptFlow 部署目录运行一条命令，启用原工作台 HTTPS 地址下的 `/api/maintenance/*`。现有 Cloudflare Tunnel 继续使用应用保存的回环端口。
+在服务器的 DeptFlow 部署目录运行以下命令，在原工作台 HTTPS 地址下启用 `/api/maintenance/*`。现有 Cloudflare Tunnel 继续使用应用保存的回环端口。两把密钥均未启用时，同域维护接口返回 `404`。
 
 ```bash
+# 只读诊断密钥
+bash scripts/maintenance-key.sh generate diagnostics
+
+# 部署密钥，沿用 0.7.2 的命令
 bash scripts/maintenance-key.sh
 ```
 
-命令只显示一次 `dfm_` 开头的密钥。客户端通过 `Authorization: Bearer <密钥>` 调用接口。把密钥存入调用方的凭据存储。服务器的只读挂载只提供验证公钥，请求者提供的 Bearer 会在业务应用进程内使用。运行 `bash scripts/maintenance-key.sh rotate` 轮换，用 `bash scripts/maintenance-key.sh revoke` 撤销。更换立即作用于新请求和尚未启动的同域升级，容器无需重启。
+命令只显示一次密钥。诊断密钥以 `dfd_` 开头，部署密钥以 `dfm_` 开头。客户端把密钥存入受控凭据存储，通过 `Authorization: Bearer <密钥>` 调用接口。服务器的只读挂载仅保存对应验证公钥。已有 `0.7.2` 部署密钥可继续使用。
 
-| 接口 | 用途 |
-| --- | --- |
-| `GET /api/maintenance/status` | 当前构建版本与实际数据库连通性。已运行宿主执行器时附带固定运行镜像及升级任务 |
-| `GET /api/maintenance/logs` | 有限的维护任务摘要 |
-| `GET /api/maintenance/releases` | 已批准签名的固定版本 |
-| `POST /api/maintenance/upgrades` | 用 `Idempotency-Key`、`releaseId` 和 `expectedCurrentReleaseId` 请求升级 |
-| `GET /api/maintenance/upgrades/{jobId}` | 回读任务进度 |
+运行 `bash scripts/maintenance-key.sh rotate diagnostics` 或 `bash scripts/maintenance-key.sh revoke diagnostics` 可单独轮换或撤销诊断密钥。部署密钥继续使用 `bash scripts/maintenance-key.sh rotate` 或 `bash scripts/maintenance-key.sh revoke`。更改对后续请求生效，部署密钥的更改同样作用于尚未通过宿主验签的同域升级。容器无需重启。
+
+| 接口 | 所需密钥 | 用途 |
+| --- | --- | --- |
+| `GET /api/maintenance/status` | 诊断或部署 | 当前构建版本与实际数据库连通性。已运行宿主执行器时附带固定运行镜像及升级任务 |
+| `GET /api/maintenance/logs` | 诊断或部署 | 有限的维护任务摘要 |
+| `GET /api/maintenance/releases` | 诊断或部署 | 已批准签名的固定版本 |
+| `POST /api/maintenance/upgrades` | 部署 | 用 `Idempotency-Key`、`releaseId` 和 `expectedCurrentReleaseId` 请求升级 |
+| `GET /api/maintenance/upgrades/{jobId}` | 诊断或部署 | 回读任务进度 |
+
+诊断密钥申请升级返回 `403`。执行器确认签名有效的同域升级请求已排队超过十分钟时，按原任务标识保存 `failed`、`preflight` 和 `REQUEST_UNAVAILABLE`，再清理信箱。使用原部署密钥和幂等键提交相同参数时返回已有终态，参数变化时返回 `409`。
+
+在应用日志中按响应的 `X-Request-Id` 查找 `maintenance_request` 记录。每条记录包含时间、固定路由、方法、HTTP 状态和已验证的身份指纹。鉴权前拒绝的请求身份为空。每个应用进程在一分钟的计数窗口内最多分别记录 30 条 4xx 和 30 条 5xx，成功请求继续记入审计。审计字段排除凭据、签名、原始 URL、幂等键及请求体。
 
 版本和数据库诊断在工作台内直接执行。固定版本升级仍通过宿主执行器和签名发布清单验收。使用同域方式时，下面的 Cloudflare 独立管理主机和 Access 策略无需配置，也无需运行 `start-ops.sh`。沿用签名发布清单、宿主执行器与 `public`、`progress`、`backups` 目录，将同域信箱 `.local/ops/app-inbox` 设为部署管理员所有、组 `1000`、模式 `2770`。宿主执行器从同域信箱校验任务签名和当前公钥，Access 信箱保持独立。诊断就绪而升级执行器尚未就绪时，升级返回 `503`。
 
