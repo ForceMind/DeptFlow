@@ -527,7 +527,6 @@ export default function LiveWorkspace({ version }: { version: string }) {
           )}
         </nav>
         <div className="live-sidebar-foot">
-          <a href="/demo">查看示例工作台 →</a>
           <span>{session.user.name}</span>
           <span className="live-build-version">v{version}</span>
           <button onClick={() => { closeDrawer(); void logout(); }} disabled={busy}>

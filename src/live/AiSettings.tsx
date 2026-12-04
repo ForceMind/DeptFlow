@@ -152,7 +152,7 @@ function AiSettingsForm({ base }: { base: string }) {
   return (
     <>
       <div className="live-heading">
-        <h1>AI 配置</h1>
+        <h2>原有单配置</h2>
         {base && (
           <button
             className="live-button"
@@ -163,7 +163,6 @@ function AiSettingsForm({ base }: { base: string }) {
           </button>
         )}
       </div>
-      <p>配置本组织用于周报提取的 OpenAI 兼容服务。</p>
       {error && (
         <p className="live-error" role="alert">{error}</p>
       )}

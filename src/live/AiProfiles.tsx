@@ -12,6 +12,7 @@ type Assignment = {
   profileId: string | null; modelId: string | null; revision: number; configured: boolean; authorized: boolean;
 };
 type Draft = { profile?: Profile; name: string; baseUrl: string; modelIds: string[]; apiKey: string };
+const modelLimit = 100;
 
 export function AiProfiles({ base, openReports, hasWorkspace }: { base: string; openReports: () => void; hasWorkspace: boolean }) {
   const url = `${base}/ai`;
@@ -34,6 +35,7 @@ export function AiProfiles({ base, openReports, hasWorkspace }: { base: string; 
   const probe = useRef<AbortController>(null);
   const current = profiles.find((profile) => profile.id === choice);
   const editable = draft && (!draft.profile || draft.profile.source === "custom");
+  const testModels = !draft ? [] : editable ? draft.modelIds : [...new Set([...draft.modelIds, ...suggestions])];
 
   async function load(signal?: AbortSignal, keepChoice = false) {
     setLoading(true);
@@ -115,10 +117,14 @@ export function AiProfiles({ base, openReports, hasWorkspace }: { base: string; 
       if (controller.signal.aborted || result.profileRevision !== (sameSaved ? draft.profile!.revision : null)) return;
       if (action === "model-list") {
         setSuggestions(result.modelIds ?? []);
-        setProbeResult(result.modelIds?.length ? `读取到 ${result.modelIds.length} 个模型，请选择要保存的模型。` : "服务未返回模型，可手动添加。");
+        setProbeResult(result.modelIds?.length
+          ? `读取到 ${result.modelIds.length} 个模型。${editable ? "勾选要保存的模型。" : "可从测试模型中选择。"}`
+          : editable ? "服务未返回模型，可手动添加。" : "服务未返回模型，可测试已保存的模型。");
       } else setProbeResult(`测试通过 · ${result.modelId} · ${result.latencyMs} ms`);
     } catch (failure) {
-      if (!controller.signal.aborted) setProbeResult((failure as Failure).code === "MODELS_UNSUPPORTED" ? "服务不提供模型列表，请手动填写模型 ID。" : errorText(failure));
+      if (!controller.signal.aborted) setProbeResult((failure as Failure).code === "MODELS_UNSUPPORTED"
+        ? editable ? "服务不提供模型列表，请手动填写模型 ID。" : "服务不提供模型列表，可测试已保存的模型。"
+        : errorText(failure));
     } finally {
       if (!controller.signal.aborted) setProbing(false);
     }
@@ -214,16 +220,27 @@ export function AiProfiles({ base, openReports, hasWorkspace }: { base: string; 
             </>}
             <div className="live-actions"><button type="button" className="live-button" disabled={probing || saving} onClick={() => void probeProvider("model-list")}>获取模型列表</button></div>
             {editable && <>
-              <div className="live-actions" aria-label="候选模型">
-                {suggestions.filter((model) => !draft.modelIds.includes(model)).map((model) => <button type="button" key={model} className="live-button" disabled={saving} onClick={() => changeModels([...draft.modelIds, model])}>{model}</button>)}
-              </div>
+              {suggestions.length > 0 && <fieldset className="live-model-options">
+                <legend>选择要保存的模型</legend>
+                <div className="live-model-options-list">
+                  {suggestions.map((model) => {
+                    const selected = draft.modelIds.includes(model);
+                    return <label key={model}>
+                      <input type="checkbox" checked={selected} disabled={saving || (!selected && draft.modelIds.length >= modelLimit)}
+                        onChange={(event) => changeModels(event.target.checked ? [...draft.modelIds, model] : draft.modelIds.filter((id) => id !== model))} />
+                      <span>{model}</span>
+                    </label>;
+                  })}
+                </div>
+              </fieldset>}
               <label>模型 ID<input maxLength={200} value={manualModel} disabled={saving} onChange={(event) => setManualModel(event.target.value)} /></label>
-              <div className="live-actions"><button type="button" className="live-button" disabled={saving || !manualModel.trim() || draft.modelIds.includes(manualModel.trim())} onClick={() => { changeModels([...draft.modelIds, manualModel.trim()]); setManualModel(""); }}>添加模型</button></div>
+              <div className="live-actions"><button type="button" className="live-button" disabled={saving || !manualModel.trim() || draft.modelIds.includes(manualModel.trim()) || draft.modelIds.length >= modelLimit} onClick={() => { changeModels([...draft.modelIds, manualModel.trim()]); setManualModel(""); }}>添加模型</button></div>
+              {draft.modelIds.length >= modelLimit && <p className="live-muted">一个配置最多保存 {modelLimit} 个模型。</p>}
             </>}
             <ul className="live-model-list" aria-label="已选模型">{draft.modelIds.map((model) => <li key={model}><span>{model}</span>{editable && <button type="button" className="live-link" disabled={saving} onClick={() => changeModels(draft.modelIds.filter((item) => item !== model))} aria-label={`移除模型 ${model}`}>移除</button>}</li>)}</ul>
-            <label>测试模型<select value={testModel} disabled={saving} onChange={(event) => { cancelProbe(); setTestModel(event.target.value); }}><option value="">选择模型</option>{draft.modelIds.map((model) => <option key={model}>{model}</option>)}</select></label>
+            <label>测试模型<select value={testModels.includes(testModel) ? testModel : ""} disabled={saving} onChange={(event) => { cancelProbe(); setTestModel(event.target.value); }}><option value="">选择模型</option>{testModels.map((model) => <option key={model}>{model}</option>)}</select></label>
             <div className="live-actions">
-              <button type="button" className="live-button" disabled={!testModel || probing || saving} onClick={() => void probeProvider("model-test")}>测试连接</button>
+              <button type="button" className="live-button" disabled={!testModels.includes(testModel) || probing || saving} onClick={() => void probeProvider("model-test")}>测试连接</button>
               {editable && <button type="submit" className="live-button live-primary" disabled={saving}>保存配置</button>}
               {draft.profile?.source === "custom" && <>
                 <button type="button" className="live-button" disabled={saving || !draft.profile.keyConfigured} onClick={() => setConfirm("clear")}>清除密钥</button>
