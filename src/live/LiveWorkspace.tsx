@@ -377,11 +377,11 @@ export default function LiveWorkspace({ version }: { version: string }) {
     );
   if (!session)
     return (
-      <main className="live-login">
-        <section className="live-login-card">
+      <main className="live-login live-login-workspace">
+        <section className="live-login-card" aria-labelledby="workspace-login-title">
           <div className="live-mark">D</div>
           <p className="live-eyebrow">DeptFlow · 部门工作台</p>
-          <h1>登录工作空间</h1>
+          <h1 id="workspace-login-title">登录工作空间</h1>
           <p className="live-muted">使用组织管理员提供的账号登录。</p>
           {error && (
             <div className="live-error" role="alert">
@@ -413,8 +413,9 @@ export default function LiveWorkspace({ version }: { version: string }) {
               {busy ? "登录中…" : "登录"}
             </button>
           </form>
-          <div className="live-actions"><a href="/join">申请加入组织</a><a href="/demo">查看示例工作台</a></div>
+          <div className="live-actions"><a href="/join">申请加入组织</a></div>
         </section>
+        <div className="live-login-demo"><a href="/demo">查看示例工作台</a></div>
       </main>
     );
   return (

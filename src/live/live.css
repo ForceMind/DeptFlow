@@ -302,6 +302,21 @@
   display: grid;
   gap: 16px;
 }
+.live-login-workspace {
+  align-content: center;
+}
+.live-login-demo {
+  margin-top: 12px;
+  text-align: center;
+}
+.live-login-demo a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--l-muted);
+  font-size: 14px;
+  text-underline-offset: 3px;
+}
 .live-login-card h1,
 .live-login-card p {
   margin: 0;

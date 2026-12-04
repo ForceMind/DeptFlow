@@ -105,7 +105,10 @@ test("组织管理员可获取模型、测试、保存并分配给周报", async
     await route.fulfill({ json: { ok: true, modelId: "compatible-mini", latencyMs: 12, profileRevision: null } });
   });
   await page.goto("/");
-  await expect(page.getByRole("link", { name: "查看示例工作台" })).toBeVisible();
+  const loginCard = page.getByRole("region", { name: "登录工作空间" });
+  await expect(loginCard.getByRole("link", { name: "申请加入组织" })).toHaveAttribute("href", "/join");
+  await expect(loginCard.getByRole("link", { name: "查看示例工作台" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "查看示例工作台" })).toHaveAttribute("href", "/demo");
   await page.getByLabel("邮箱").fill(email);
   await page.getByLabel("密码").fill(password);
   await page.getByRole("button", { name: "登录", exact: true }).click();
