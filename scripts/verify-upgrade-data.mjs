@@ -12,10 +12,11 @@ const upstream = `http://127.0.0.1:${state.APP_PORT}`;
 assert.equal(origin.protocol, "https:");
 assert.match(state.APP_PORT, /^\d+$/);
 
-async function request(method, path, { body, cookie, key, status = 200 } = {}) {
+async function request(method, path, { body, cookie, key, idempotency, status = 200 } = {}) {
   const headers = { Origin: origin.origin, Host: origin.host, "X-Forwarded-Host": origin.host,
     "X-Forwarded-Proto": "https", "Content-Type": "application/json",
     ...(cookie ? { Cookie: cookie } : {}), ...(key ? { Authorization: `Bearer ${key}` } : {}),
+    ...(idempotency ? { "Idempotency-Key": idempotency } : {}),
   };
   const reply = await new Promise((resolve, reject) => {
     const req = httpRequest(upstream + path, { method, headers, signal: AbortSignal.timeout(15000) }, (response) => {
@@ -114,3 +115,37 @@ if (diagnosticsKey) {
 }
 
 for (const { cookie } of [admin, other]) await request("DELETE", "/api/session", { cookie });
+
+if (mode === "remote-upgrade") {
+  assert.ok(maintenanceKey);
+  const opts = { key: maintenanceKey };
+  const baseline = (await request("GET", maintenance, opts)).body;
+  assert.equal(baseline.version, "0.7.3");
+  assert.equal(baseline.upgradeWorkerReady, true);
+  assert.equal(baseline.activeUpgrade, null);
+  const release = {
+    id: "deptflow-0.7.4", version: "0.7.4", platform: "linux/amd64", deployProtocol: 1,
+    sourceSha: "0df2e59a9d22550c3e37c41174db0836ce4d4572",
+    imageDigest: "sha256:00a59ee2221939fab9354781086816a6d01324e860dd43fb82668ec304bbdc81",
+  };
+  const catalog = (await request("GET", "/api/maintenance/releases", opts)).body;
+  assert.deepEqual(catalog.items, [release]);
+  const queued = (await request("POST", "/api/maintenance/upgrades", { ...opts, status: 202, idempotency: "upgrade-bootstrap-ci",
+    body: { releaseId: release.id, expectedCurrentReleaseId: baseline.activeRelease.id } })).body;
+  assert.match(queued.jobId, /^[a-f0-9]{64}$/);
+  const deadline = Date.now() + 4 * 60_000;
+  let job;
+  while (Date.now() < deadline) {
+    // The original loopback upstream can be temporarily unavailable during replacement.
+    job = await request("GET", `/api/maintenance/upgrades/${queued.jobId}`, opts).then((reply) => reply.body, () => null);
+    if (job && ["succeeded", "failed", "needs_recovery"].includes(job.state)) break;
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+  }
+  assert.equal(job?.state, "succeeded", job?.error?.code ?? "升级任务未成功");
+  const live = (await request("GET", maintenance, opts)).body;
+  assert.equal(live.version, release.version);
+  assert.equal(live.activeRelease?.sourceSha, release.sourceSha);
+  assert.equal(live.activeRelease?.imageDigest, release.imageDigest);
+  assert.deepEqual(live.health, { app: "healthy", database: "healthy" });
+  console.log("PASS 0.7.3 原域名维护入口提交固定 0.7.4 升级，真实宿主执行器完成任务");
+}

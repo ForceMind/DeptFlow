@@ -197,6 +197,9 @@ jobs:
           docker build --platform linux/amd64 --tag "$candidate" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" .
           bash scripts/verify-release-deploy.sh candidate "$candidate"
+      - name: Exercise the one-time 0.7.3 hosted upgrade bootstrap
+        if: matrix.mode == 'https-proxy' && github.event_name == 'push' && github.ref == 'refs/heads/dev' && contains(github.event.head_commit.message, '[verify upgrade bootstrap]')
+        run: bash scripts/verify-upgrade-bootstrap.sh
 
   publish-image:
     if: github.repository == 'ForceMind/DeptFlow' && github.event_name == 'push' && github.ref == 'refs/heads/dev' && contains(github.event.head_commit.message, '[publish image]')
