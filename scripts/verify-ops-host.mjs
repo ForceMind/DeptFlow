@@ -6,7 +6,7 @@ import { request as httpRequest } from "node:http";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { dockerHost, runWorker } from "./ops-worker.mjs";
+import { dockerHost } from "./ops-worker.mjs";
 
 async function verifyIndependentMaintenance(checkout, saved, readAccounts) {
   const dir = join(checkout, ".local", "ops");
@@ -17,10 +17,11 @@ async function verifyIndependentMaintenance(checkout, saved, readAccounts) {
   for (const path of ["policy", "public", "public/jobs", "progress", "app-inbox"]) {
     const directory = join(dir, path);
     execFileSync("sudo", ["chgrp", "1000", directory], { stdio: "pipe" });
-    await chmod(directory, path === "app-inbox" ? 0o2770 : 0o2750);
+    execFileSync("sudo", ["chmod", path === "app-inbox" ? "2770" : "2750", directory], { stdio: "pipe" });
   }
-  const host = dockerHost(checkout);
-  const worker = () => runWorker(dir, host);
+  const fixtureUser = execFileSync("id", ["-un"], { encoding: "utf8" }).trim();
+  const worker = () => execFileSync("sudo", ["-u", fixtureUser, "-g", "#1000", process.execPath, "scripts/ops-worker.mjs"],
+    { cwd: checkout, stdio: "pipe", timeout: 160_000 });
   const key = (...args) => execFileSync("bash", ["scripts/maintenance-key.sh", ...args], { cwd: checkout, encoding: "utf8", stdio: "pipe" }).trim();
   const socket = createServer().listen(0, "127.0.0.1");
   await new Promise((accept, reject) => { socket.once("listening", accept); socket.once("error", reject); });
@@ -61,7 +62,9 @@ async function verifyIndependentMaintenance(checkout, saved, readAccounts) {
     await worker();
     assert.equal((await request("/status")).status, 401);
     assert.equal((await request("/jobs", diagnostics, "stop")).status, 403);
-    assert.equal((await request("/status", diagnostics)).body.operationsReady, true);
+    const ready = await request("/status", diagnostics);
+    assert.equal(ready.status, 200, ready.body.code ?? "独立容器无法读取宿主状态");
+    assert.equal(ready.body.operationsReady, true);
     const perform = async (action) => {
       const accepted = await request("/jobs", deployment, action);
       assert.equal(accepted.status, 202, accepted.body.code);

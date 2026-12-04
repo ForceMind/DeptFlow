@@ -58,7 +58,8 @@ if [[ $action == backup ]]; then
   exit
 fi
 if [[ $action != start ]]; then
-  docker stop "$app" "$db" >/dev/null
+  docker stop "$app" >/dev/null
+  docker stop "$db" >/dev/null
   [[ $(docker inspect --format '{{.State.Running}}' "$app") == false ]]
   [[ $(docker inspect --format '{{.State.Running}}' "$db") == false ]]
 fi
