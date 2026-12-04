@@ -60,6 +60,8 @@
 
 [镜像发布作业](https://github.com/ForceMind/DeptFlow/actions/runs/47287793163) 已发布 Linux amd64 镜像 `ghcr.io/forcemind/deptflow@sha256:444b147d421653ef111ae6351e8f6565adbeb165c9345f547a327c7ccfdef02b`，对应源码 `a158ceff47f457daf98c3e528e0b54b75c354a8c`。安装器已固定该提交和摘要，等待公开入口验收。
 
+**0.7.3 发布验收通过。** [发布与 GHCR 部署](https://github.com/ForceMind/DeptFlow/actions/runs/47287793163)验证了固定摘要首装和历史升级。匿名回读核对了 Linux amd64 清单、摘要与 OCI 源码提交。[公开安装器验收](https://github.com/ForceMind/DeptFlow/actions/runs/47288647518/job/144892955594)使用两套公开 0.7.2 实例，分别覆盖未启用和已启用维护密钥的升级与重跑。核对账号、组织权限、周报历史、AI 配置和授权、旧密钥、卷、网络、原回环端口以及相邻服务，另验证数据库恢复点。固定安装器提交 `d6ccf95` 的 CDN 字节与 Git 一致，SHA-256 为 `558a98f9927d52c33f234bfa85305753fbd44302fbcde01bc5f4c8e5cf7590b1`。短命令见[服务器部署说明](SERVER_DEPLOY.md#在线一键安装与更新)，生产执行由用户完成。
+
 ## 项目记忆
 
 - 项目生命周期与健康状态分开记录。计划条目引用任务，周计划历史快照保留当时的事实。

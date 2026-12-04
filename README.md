@@ -2,14 +2,14 @@
 
 面向部门负责人的私有化管理工作台。项目、里程碑、任务和周计划共用一套工作记录，成员周报可以连接实际交付，管理者据此跟进阻塞、形成决策并整理汇报。
 
-## 真实工作台 · 0.7.3 开发版
+## 真实工作台 · 0.7.3
 
-### 服务器部署 · 已发布版本 0.7.2
+### 服务器部署 · 0.7.3
 
 在 Linux 服务器上准备 Git、curl、Docker Compose v2 和已有的 HTTPS 入口。安装器拉取经 Actions 验收的固定 GHCR 镜像摘要。GitHub 无法获取部署文件时，安装器会切换源码镜像。首次安装自动选空闲回环端口，适合同机 Cloudflare Tunnel。重复运行沿用端口、配置和数据。
 
 ```bash
-bash <(curl -fsSL https://cdn.jsdelivr.net/gh/ForceMind/DeptFlow@3162098/install-online.sh)
+bash <(curl -fsSL https://cdn.jsdelivr.net/gh/ForceMind/DeptFlow@d6ccf95/install-online.sh)
 ```
 
 部署、反代和升级步骤见[服务器部署说明](docs/SERVER_DEPLOY.md)。同域维护密钥见[远程维护手册](docs/REMOTE_MAINTENANCE.md)。本仓库在 GitHub Actions 中运行构建、数据库集成、浏览器、恢复及容器部署验收。

@@ -4,10 +4,10 @@
 
 ## 在线一键安装与更新
 
-在已满足下述前置条件的 Linux 服务器执行。当前安装器默认固定部署 0.7.2。
+在已满足下述前置条件的 Linux 服务器执行。当前安装器默认固定部署 0.7.3。
 
 ```bash
-bash <(curl -fsSL https://cdn.jsdelivr.net/gh/ForceMind/DeptFlow@3162098/install-online.sh)
+bash <(curl -fsSL https://cdn.jsdelivr.net/gh/ForceMind/DeptFlow@d6ccf95/install-online.sh)
 ```
 
 脚本显示安装目录与目标提交。使用默认值或指定完整提交 SHA 时，GitHub 获取失败会依次尝试 GHFast、`gh-proxy.com` 和 `githubproxy.cc`。这些镜像用于获取 Compose 和部署脚本。应用镜像从官方 `ghcr.io/forcemind/deptflow` 按 SHA-256 摘要拉取，镜像的 OCI 源码提交须与本地 checkout 一致。
@@ -19,15 +19,15 @@ bash <(curl -fsSL https://cdn.jsdelivr.net/gh/ForceMind/DeptFlow@3162098/install
 可指定安装位置（父目录须已存在）并选择其他已发布的源码提交及其对应摘要：
 
 ```bash
-bash <(curl -fsSL https://cdn.jsdelivr.net/gh/ForceMind/DeptFlow@3162098/install-online.sh) --directory "$HOME/deptflow" --revision 完整40位提交SHA --image ghcr.io/forcemind/deptflow@sha256:已发布镜像摘要
+bash <(curl -fsSL https://cdn.jsdelivr.net/gh/ForceMind/DeptFlow@d6ccf95/install-online.sh) --directory "$HOME/deptflow" --revision 完整40位提交SHA --image ghcr.io/forcemind/deptflow@sha256:已发布镜像摘要
 ```
 
-固定版本必须属于该仓库 `dev` 历史。目标早于本地 HEAD 时停止。下载地址中的 `3162098` 固定安装器本身，部署源码和镜像摘要由脚本分别锁定。升级到 `0.7.2` 后，在部署目录执行 `bash scripts/maintenance-key.sh` 可启用[同域维护入口](REMOTE_MAINTENANCE.md#工作台同域维护密钥)。
+固定版本必须属于该仓库 `dev` 历史。目标早于本地 HEAD 时停止。下载地址中的 `d6ccf95` 固定安装器本身，部署源码和镜像摘要由脚本分别锁定。从 0.7.2 升级时，已启用的维护密钥继续有效。0.7.3 的独立诊断密钥用法见[同域维护入口](REMOTE_MAINTENANCE.md#工作台同域维护密钥)。
 
 需先审阅或校验安装器时，可先下载而不执行，再核对可信来源给出的 SHA256：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/ForceMind/DeptFlow/3162098fdd95dbea370defe929815564368826de/install-online.sh -o install-online.sh
+curl -fsSL https://raw.githubusercontent.com/ForceMind/DeptFlow/d6ccf95e3deeb3d1b6de25c42dc1b65900a06409/install-online.sh -o install-online.sh
 sha256sum install-online.sh
 # 审阅脚本并核对摘要后：
 bash install-online.sh
