@@ -4,8 +4,8 @@ set -euo pipefail
 umask 077
 readonly source_repository=https://github.com/ForceMind/DeptFlow.git
 readonly dev_ref=refs/remotes/origin/dev
-readonly default_revision=aa4a433a6a6be4f82f7f6f4450d820f298dd7f32
-readonly default_release_image=ghcr.io/forcemind/deptflow@sha256:faa71278e1dcc97485709e5601db1bbe7817b10b137e1aa8d6f573b2893c80b0
+readonly default_revision=216794d3ac877a38b1e3fe177822271de5a8beec
+readonly default_release_image=ghcr.io/forcemind/deptflow@sha256:6ce2e6acb96a9b54c6acf3505402b13d69c09cbe6f19575be24dfebd06cf48f7
 revision=$default_revision
 release_image=''
 source_ref=$dev_ref
