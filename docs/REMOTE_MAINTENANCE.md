@@ -30,6 +30,14 @@ bash scripts/maintenance-key.sh
 
 版本和数据库诊断在工作台内直接执行。固定版本升级仍通过宿主执行器和签名发布清单验收。使用同域方式时，下面的 Cloudflare 独立管理主机和 Access 策略无需配置，也无需运行 `start-ops.sh`。沿用签名发布清单、宿主执行器与 `public`、`progress`、`backups` 目录，将同域信箱 `.local/ops/app-inbox` 设为部署管理员所有、组 `1000`、模式 `2770`。宿主执行器从同域信箱校验任务签名和当前公钥，Access 信箱保持独立。诊断就绪而升级执行器尚未就绪时，升级返回 `503`。
 
+正式 0.7.3 的部署管理员可用下面的固定脚本启用宿主执行器，并在本机签署仅允许发布版 0.7.4 的清单。它保留原有工作台端口和部署密钥，命令执行完成后仍运行 0.7.3，随后通过上述接口提交升级。
+
+```bash
+bash <(curl -fsSL https://cdn.jsdelivr.net/gh/ForceMind/DeptFlow@ca29297/scripts/enable-upgrade-074.sh)
+```
+
+默认使用当前 DeptFlow 部署目录或 `$HOME/deptflow`。脚本将发布签名私钥保存在宿主私有目录，并检查既有信任、任务和回环部署归属。[Actions 以正式 0.7.3 实测初始化、重跑及远程升级](https://github.com/ForceMind/DeptFlow/actions/runs/47312177302/job/144970025860)。
+
 ## 同域独立回环入口 · 0.7.4
 
 维护监听器与业务应用、PostgreSQL 分开运行。安装和启动部署后，在部署目录以部署管理员执行 `bash scripts/start-maintenance.sh 8171`。选用空闲的回环端口。命令需要宿主已备好 Node.js 22.12 以上、systemd 和 Docker Compose，使用部署配置内的固定镜像启动监听器，并用实例专属 timer 调用宿主执行器。回环监听器的容器只读取公钥和状态并写入签名信箱。
