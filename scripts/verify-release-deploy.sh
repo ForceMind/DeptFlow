@@ -10,8 +10,9 @@ compose=(docker compose --project-directory "$target" --env-file "$state" -f "$t
 deploy_flags=()
 smoke_flags=(--https-proxy)
 runner_path=$PATH
-previous_image_revision=216794d3ac877a38b1e3fe177822271de5a8beec
-previous_public_image=ghcr.io/forcemind/deptflow@sha256:6ce2e6acb96a9b54c6acf3505402b13d69c09cbe6f19575be24dfebd06cf48f7
+previous_version=0.7.3
+previous_image_revision=a158ceff47f457daf98c3e528e0b54b75c354a8c
+previous_public_image=ghcr.io/forcemind/deptflow@sha256:444b147d421653ef111ae6351e8f6565adbeb165c9345f547a327c7ccfdef02b
 
 export ADMIN_EMAIL=release-admin@example.test ADMIN_NAME='发布验收' ORGANIZATION_NAME='镜像验收'
 export ACCOUNT_PASSWORD
@@ -65,7 +66,7 @@ upgrade_legacy_install() {
 }
 
 deployment_state_digest() {
-  sed -E '/^DEPLOY_RELEASE_IMAGE=/d; /^DEPTFLOW_LOGIN_IP_HEADER=none$/d' "$state" | LC_ALL=C sort | sha256sum
+  sed '/^DEPLOY_RELEASE_IMAGE=/d' "$state" | LC_ALL=C sort | sha256sum
 }
 
 upgrade_data_digest() {
@@ -120,7 +121,8 @@ deploy_local_candidate() {
 
 verify_public_upgrade() (
   local key_mode=$1 next_revision next_version installer
-  local old_app old_db old_volume old_port old_state old_networks old_data key='' public_key_hash=''
+  local old_app old_db old_volume old_port old_state old_networks old_data key='' diagnostics='' public_key_hash=''
+  local policy
   local step updated_app updated_db image_id digests snapshot upgraded_state=''
   if [[ $mode == public ]]; then
     installer=$RELEASE_ENTRY
@@ -135,7 +137,7 @@ verify_public_upgrade() (
   export APP_ORIGIN="https://deptflow-upgrade-$key_mode.example.test"
   snapshot="$RUNNER_TEMP/deptflow-upgrade-$key_mode.json"
   bash <(cat "$installer") --directory "$target" --revision "$previous_image_revision" --image "$previous_public_image"
-  [[ $("${compose[@]}" exec -T app node -p "require('./package.json').version") == 0.7.2 ]]
+  [[ $("${compose[@]}" exec -T app node -p "require('./package.json').version") == "$previous_version" ]]
   old_app=$("${compose[@]}" ps -q app)
   [[ $(docker inspect -f '{{.Config.Image}}' "$old_app") == "$previous_public_image" ]]
   old_db=$("${compose[@]}" ps -q db)
@@ -145,14 +147,17 @@ verify_public_upgrade() (
   old_networks=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{println .NetworkID}}{{end}}' "$old_app" | LC_ALL=C sort)
   [[ -n $old_volume && $old_port =~ ^[0-9]+$ && $old_port != 3000 && -n $old_networks ]]
   [[ $(docker port "$old_app" 3000/tcp) == "127.0.0.1:$old_port" ]]
+  policy="$target/.local/ops/policy"
   if [[ $key_mode == enabled ]]; then
     key=$(bash "$target/scripts/maintenance-key.sh" generate)
-    printf '::add-mask::%s\n' "$key"
-    public_key_hash=$(sha256sum "$target/.local/ops/policy/maintenance-key.pem")
+    diagnostics=$(bash "$target/scripts/maintenance-key.sh" generate diagnostics)
+    printf '::add-mask::%s\n' "$key" "$diagnostics"
+    public_key_hash=$(sha256sum "$policy/maintenance-key.pem" "$policy/diagnostics-key.pem")
   fi
   "${compose[@]}" run --rm -T -e ACCOUNT_PASSWORD bootstrap node scripts/account.mjs bootstrap \
     --email release-foreign-admin@example.test --name '隔离验收管理员' --organization '隔离验收组织'
-  DEPTFLOW_UPGRADE_KEY="$key" node "$checkout/scripts/verify-upgrade-data.mjs" seed "$state" "$snapshot" 0.7.2
+  DEPTFLOW_UPGRADE_KEY="$key" DEPTFLOW_UPGRADE_DIAGNOSTICS_KEY="$diagnostics" \
+    node "$checkout/scripts/verify-upgrade-data.mjs" seed "$state" "$snapshot" "$previous_version"
   old_data=$(upgrade_data_digest "$old_db" deptflow)
   [[ $old_data =~ ^[0-9a-f]{32}$ ]]
   verify_upgrade_recovery "$old_db"
@@ -181,7 +186,6 @@ verify_public_upgrade() (
     [[ $("${compose[@]}" exec -T app node -p "require('./package.json').version") == "$next_version" ]]
     [[ $(deployment_state_digest) == "$old_state" ]]
     grep -Fxq "DEPLOY_RELEASE_IMAGE=$image" "$state"
-    if [[ $next_revision != "$previous_image_revision" ]]; then grep -Fxq 'DEPTFLOW_LOGIN_IP_HEADER=none' "$state"; fi
     [[ -z $upgraded_state || $(sha256sum "$state") == "$upgraded_state" ]]
     upgraded_state=$(sha256sum "$state")
     [[ $(volume_name "$updated_db") == "$old_volume" ]]
@@ -192,15 +196,16 @@ verify_public_upgrade() (
     [[ $(docker inspect -f '{{.State.Running}}' "$neighbor") == true ]]
     curl -fsS http://127.0.0.1:3000/ | grep -Fxq neighbor-online
     if [[ $key_mode == enabled ]]; then
-      [[ $(sha256sum "$target/.local/ops/policy/maintenance-key.pem") == "$public_key_hash" ]]
+      [[ $(sha256sum "$policy/maintenance-key.pem" "$policy/diagnostics-key.pem") == "$public_key_hash" ]]
     else
-      [[ ! -e $target/.local/ops/policy/maintenance-key.pem ]]
+      [[ ! -e $policy/maintenance-key.pem && ! -e $policy/diagnostics-key.pem ]]
     fi
-    DEPTFLOW_UPGRADE_KEY="$key" node "$checkout/scripts/verify-upgrade-data.mjs" "$step" "$state" "$snapshot" "$next_version"
+    DEPTFLOW_UPGRADE_KEY="$key" DEPTFLOW_UPGRADE_DIAGNOSTICS_KEY="$diagnostics" \
+      node "$checkout/scripts/verify-upgrade-data.mjs" "$step" "$state" "$snapshot" "$next_version"
   done
   "${compose[@]}" exec -T app node scripts/deploy-verify.mjs
-  printf 'PASS %s upgrade 0.7.2 -> %s and repeat with maintenance %s: two tenants, report history, AI policy, recovery, volume, networks and loopback\n' \
-    "$mode" "$next_version" "$key_mode"
+  printf 'PASS %s upgrade %s -> %s and repeat with maintenance %s: two tenants, report history, AI policy, recovery, volume, networks and loopback\n' \
+    "$mode" "$previous_version" "$next_version" "$key_mode"
 )
 
 if [[ $mode == upgrade ]]; then

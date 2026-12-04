@@ -97,15 +97,20 @@ else await writeFile(snapshotFile, JSON.stringify(snapshot), { mode: 0o600 });
 
 const maintenance = "/api/maintenance/status";
 const maintenanceKey = process.env.DEPTFLOW_UPGRADE_KEY;
-await request("GET", maintenance, { status: maintenanceKey ? 401 : 404 });
-if (maintenanceKey) {
-  const status = (await request("GET", maintenance, { key: maintenanceKey })).body;
+const diagnosticsKey = process.env.DEPTFLOW_UPGRADE_DIAGNOSTICS_KEY;
+await request("GET", maintenance, { status: maintenanceKey || diagnosticsKey ? 401 : 404 });
+for (const key of [maintenanceKey, diagnosticsKey].filter(Boolean)) {
+  const status = (await request("GET", maintenance, { key })).body;
   assert.equal(status.version, version);
   assert.deepEqual(status.health, { app: "healthy", database: "healthy" });
-  if (mode !== "seed") {
-    const upgrade = await request("POST", "/api/maintenance/upgrades", { key: maintenanceKey, body: {}, status: 400 });
-    assert.equal(upgrade.body.code, "IDEMPOTENCY_KEY_REQUIRED");
-  }
+}
+if (maintenanceKey && mode !== "seed") {
+  const upgrade = await request("POST", "/api/maintenance/upgrades", { key: maintenanceKey, body: {}, status: 400 });
+  assert.equal(upgrade.body.code, "IDEMPOTENCY_KEY_REQUIRED");
+}
+if (diagnosticsKey) {
+  const denied = await request("POST", "/api/maintenance/upgrades", { key: diagnosticsKey, body: {}, status: 403 });
+  assert.equal(denied.body.code, "MAINTENANCE_DEPLOY_REQUIRED");
 }
 
 for (const { cookie } of [admin, other]) await request("DELETE", "/api/session", { cookie });
