@@ -33,10 +33,10 @@ bash scripts/maintenance-key.sh
 正式 0.7.3 的部署管理员可用下面的固定脚本启用宿主执行器，并在本机签署仅允许发布版 0.7.4 的清单。它保留原有工作台端口和部署密钥，命令执行完成后仍运行 0.7.3，随后通过上述接口提交升级。
 
 ```bash
-bash <(curl -fsSL https://cdn.jsdelivr.net/gh/ForceMind/DeptFlow@ca29297/scripts/enable-upgrade-074.sh)
+bash <(curl -fsSL https://cdn.jsdelivr.net/gh/ForceMind/DeptFlow@0bd5906/scripts/enable-upgrade-074.sh)
 ```
 
-默认使用当前 DeptFlow 部署目录或 `$HOME/deptflow`。脚本将发布签名私钥保存在宿主私有目录，并检查既有信任、任务和回环部署归属。[Actions 以正式 0.7.3 实测初始化、重跑及远程升级](https://github.com/ForceMind/DeptFlow/actions/runs/47312177302/job/144970025860)。
+默认使用当前 DeptFlow 部署目录或 `$HOME/deptflow`。脚本将发布签名私钥保存在宿主私有目录，并检查既有信任、任务和回环部署归属。宿主 Node 的归属、权限或版本未通过检查时，脚本使用 0.7.3 固定镜像中的 Node 并将其保存在 DeptFlow 私有目录。[Actions 验收 NVM 回退、重复初始化及远程升级](https://github.com/ForceMind/DeptFlow/actions/runs/47314339989/job/144977395448)。
 
 ## 同域独立回环入口 · 0.7.4
 
